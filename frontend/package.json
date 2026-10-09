@@ -9,7 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@xterm/xterm": "^6.0.0",
     "bootstrap": "^5.3.8",
+    "bootstrap-icons": "^1.13.2",
     "pinia": "^4.0.3",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"

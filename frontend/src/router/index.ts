@@ -22,9 +22,13 @@ const router = createRouter({
           component: Homepage,
         },
         {
-          path: 'parsedoing',
+          path: 'parsediong',
           name: 'parse-doing',
           component: ParseDoing,
+        },
+        {
+          path: 'parsedoing',
+          redirect: '/parsediong',
         },
         {
           path: 'parsedone',
