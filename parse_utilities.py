@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from multiprocessing import Process, Queue
+from multiprocessing import Queue
 import os
 import sqlite3
 import sys
 from pathlib import Path
+
+from schema_updates import synchronize_schema
 
 FILES_DIR = Path(__file__).resolve().parent / "files"
 DB_DIR = (
@@ -54,16 +56,5 @@ def apply_config() -> None:
         OPTION = option
 
 def initialize_database() -> None:
-    if DATABASE_FILE.exists():
-        apply_config()
-        return
-
-    schema = DATABASE_SCHEMA_FILE.read_text(encoding="utf-8")
-    FILES_DIR.mkdir(parents=True, exist_ok=True)
-    DB_DIR.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DATABASE_FILE)
-    try:
-        connection.executescript(schema)
-    finally:
-        connection.close()
+    synchronize_schema(DATABASE_FILE, DATABASE_SCHEMA_FILE)
     apply_config()

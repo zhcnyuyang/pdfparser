@@ -1,15 +1,21 @@
 from __future__ import annotations
 
-from multiprocessing import Process
+from multiprocessing import freeze_support
 
 import parse_utilities
 import backend
-import webviewpage
+from tray_app import TrayApplication
 
 def main() -> None:
     backend.backend_init()
-    webview_process=Process(target=webviewpage.generate_window)
-    webview_process.start()
+    try:
+        TrayApplication().run()
+    finally:
+        for queue in (parse_utilities.queueIn, parse_utilities.queueOut):
+            if queue is not None:
+                queue.close()
+                queue.join_thread()
 
 if __name__ == "__main__":
+    freeze_support()
     main()
