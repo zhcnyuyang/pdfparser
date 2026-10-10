@@ -8,7 +8,11 @@ from pathlib import Path
 
 from schema_updates import synchronize_schema
 
-FILES_DIR = Path(__file__).resolve().parent / "files"
+FILES_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+) / "files"
 DB_DIR = (
     Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "PdfParser"
     if getattr(sys, "frozen", False)
