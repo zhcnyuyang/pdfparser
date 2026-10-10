@@ -1,0 +1,1 @@
+import{a as e,h as t,l as n,n as r,p as i,t as a}from"./_plugin-vue_export-helper-BeANXx5U.js";var o=n({name:`DownloadModel`});function s(e,t,n,r,i,a){return null}var c=n({name:`PreConfig`,components:{DownloadModel:a(o,[[`render`,s]])}});function l(n,r,a,o,s,c){let l=t(`DownloadModel`);return i(),e(l)}r(a(c,[[`render`,l]])).mount(`#app`);
