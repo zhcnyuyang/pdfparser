@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useParseTaskStore } from '../stores/taskstore.ts'
 
 const pywebviewReady = ref(false)
+const parseTaskStore = useParseTaskStore()
 
 function markPywebviewReady() {
   pywebviewReady.value = Boolean(window.pywebview?.api)
@@ -42,7 +44,7 @@ onUnmounted(() => {
         <div class="small text-center text-white-50 mt-3 mb-1">文档解析</div>
         <RouterLink class="nav-link sidebar-link" to="/parsediong">
           <i class="bi bi-file-earmark-arrow-up-fill" aria-hidden="true"></i>
-          <span>进行中（文档解析）</span>
+          <span>进行中（文档解析）<b v-if="parseTaskStore.getTaskUndoneCount > 0">({{ parseTaskStore.getTaskUndoneCount }})</b> </span>
         </RouterLink>
         <RouterLink class="nav-link sidebar-link" to="/parsedone">
           <i class="bi bi-file-earmark-check-fill" aria-hidden="true"></i>
@@ -59,6 +61,7 @@ onUnmounted(() => {
         <span class="nav-link sidebar-link disabled" aria-disabled="true">
           <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i>
           <span>已完成（文档翻译）</span>
+          <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
         </span>
 
         <splitter class="my-2" />

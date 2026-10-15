@@ -13,7 +13,8 @@ export const useParseTaskStore = defineStore('task', {
     state: () => ({
         taskDoing: {} as Task,
         taskDone: [] as Task[],
-        taskWaiting: [] as Task[]
+        taskWaiting: [] as Task[],
+        newDone: false
     }),
     actions: {
         removeTaskDoing():void {
@@ -65,6 +66,9 @@ export const useParseTaskStore = defineStore('task', {
             this.taskDoing = {} as Task
             this.taskWaiting = []
             this.taskDone = []
+        },
+        setNewDone(newDone: boolean):void {
+            this.newDone = newDone
         }
     },
     getters: {
@@ -76,6 +80,12 @@ export const useParseTaskStore = defineStore('task', {
         },
         getTaskDone(): Task[] {
             return this.taskDone
+        },
+        getTaskUndoneCount(): number {
+            return this.taskWaiting.length + (this.taskDoing.id ? 1 : 0)
+        },
+        ifnewDone(): boolean {
+            return this.newDone
         }
     }
 })
