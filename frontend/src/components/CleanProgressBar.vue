@@ -8,7 +8,7 @@ const progress = computed(() => Math.round((configStore.cleanStatus.progress ?? 
 </script>
 
 <template>
-  <div class="clean-progress-bar container-fluid rounded-0 shadow-sm border bg-white m-0">
+  <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white m-0">
     <div class="small mb-1">当前正在清理中，清理进度：</div>
     <div class="d-flex align-items-center gap-2">
       <div
@@ -27,7 +27,5 @@ const progress = computed(() => Math.round((configStore.cleanStatus.progress ?? 
 </template>
 
 <style scoped>
-.clean-progress-bar {
-  padding: 5px;
-}
+@import "../styles/commonstyle.sass";
 </style>
