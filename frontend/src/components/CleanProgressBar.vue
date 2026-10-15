@@ -4,6 +4,7 @@ import { useConfigStore } from '../stores/configstore'
 
 const configStore = useConfigStore()
 const progress = computed(() => Math.round((configStore.cleanStatus.progress ?? 0) * 100))
+
 </script>
 
 <template>

@@ -2,18 +2,21 @@
 import {defineComponent} from 'vue'
 import {useParseTaskStore} from '../stores/taskstore.ts'
 
-const parseTaskStore = useParseTaskStore()
-parseTaskStore.setNewDone(false)
-
 export default defineComponent({
-  name: "ParseDone"
+  name: "ParseDone",
+  setup() {
+    const parseTaskStore = useParseTaskStore()
+    parseTaskStore.setNewDone(false)
+  }
 })
 </script>
 
 <template>
+  <div class="container-fluid" id="maincontent">
 
+  </div>
 </template>
 
 <style scoped>
-
+@import "../styles/commonstyle.sass";
 </style>
