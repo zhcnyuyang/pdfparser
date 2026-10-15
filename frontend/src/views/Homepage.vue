@@ -13,6 +13,10 @@ export default defineComponent({
 <template>
   <div class="container-fluid" id="maincontent">
     <CleanProgressBar />
+    <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white m-0"
+      id="homepagemaincard">
+
+    </div>
   </div>
 </template>
 

@@ -13,5 +13,5 @@ export default defineComponent({
 </template>
 
 <style scoped>
-
+@import "../styles/commonstyle.sass";
 </style>

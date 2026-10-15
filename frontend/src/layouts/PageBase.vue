@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {createTask} from "../api/taskapi.ts";
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useParseTaskStore } from '../stores/taskstore.ts'
 
@@ -27,7 +28,7 @@ onUnmounted(() => {
   <div class="page-shell d-flex">
     <aside class="sidebar bg-primary p-3 d-flex flex-column flex-shrink-0">
       <nav class="nav nav-pills flex-column flex-grow-1 gap-1" aria-label="主导航">
-        <button class="nav-link sidebar-button" id="createnew" type="button" :disabled="!pywebviewReady" @click="">
+        <button class="nav-link sidebar-button" id="createnew" type="button" :disabled="!pywebviewReady" @click="createTask([])">
           <i class="bi bi-plus-circle" aria-hidden="true"></i>
           <span>新建任务</span>
         </button>
