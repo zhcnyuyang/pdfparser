@@ -7,7 +7,9 @@ export default defineComponent({
 </script>
 
 <template>
+<div class="container-fluid" id="maincontent">
 
+</div>
 </template>
 
 <style scoped>

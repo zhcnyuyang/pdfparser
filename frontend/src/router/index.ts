@@ -3,6 +3,8 @@ import PageBase from '../layouts/PageBase.vue'
 import Homepage from '../views/Homepage.vue'
 import ParseDoing from '../views/ParseDoing.vue'
 import ParseDone from '../views/ParseDone.vue'
+import Settings from '../views/Settings.vue'
+import About from '../views/About.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -35,6 +37,16 @@ const router = createRouter({
           name: 'parse-done',
           component: ParseDone,
         },
+        {
+          path: 'settings',
+          name: 'settings',
+          component: Settings,
+        },
+        {
+          path: 'about',
+          name: 'about',
+          component: About,
+        }
       ],
     },
   ],

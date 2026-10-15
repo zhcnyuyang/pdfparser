@@ -1,0 +1,31 @@
+{
+    "program_dir_name": "PDF Parser",
+    "edition_storage_dir": "../PDF_Parser_Edition_Storage",
+    "edition_package_dir": "../PDF_Parser_Edition_Package",
+    "edition_setup_dir": "../PDF_Parser_Edition_Setup",
+    "packing_config": {
+        "full_dir_storage": true,
+        "full_dir_package": true,
+        "setup": true,
+    }
+    "upload": {
+        "enable": {
+            "package": false,
+            "setup": false
+        },
+        "config": {
+            "package": {
+                "full_url": "http://example.com/path/to/remote/package",
+                "port": 22,
+                "username": "user",
+                "password": "password"
+            },
+            "setup": {
+                "full_url": "http://example.com/path/to/remote/setup",
+                "port": 22,
+                "username": "user",
+                "password": "password"
+            }
+        }
+    }
+}

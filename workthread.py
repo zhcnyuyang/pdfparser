@@ -1,0 +1,471 @@
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
+from queue import Empty
+from threading import Condition, Event, local
+from urllib.parse import quote
+
+import parse_utilities
+import cleanthread
+
+
+logger = logging.getLogger(__name__)
+taskleft = False
+_condition = Condition()
+_stopping = Event()
+_context = local()
+
+
+@contextmanager
+def _database():
+    connection = sqlite3.connect(parse_utilities.DATABASE_FILE, timeout=30)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def _now(milliseconds=False):
+    return datetime.now().isoformat(sep=" ", timespec="milliseconds" if milliseconds else "seconds")
+
+
+class TaskCancelled(Exception):
+    pass
+
+
+def _check_stopping():
+    if _stopping.is_set():
+        raise TaskCancelled()
+
+
+def _send(out_type, **content):
+    if parse_utilities.queueOut is not None:
+        parse_utilities.queueOut.put(json.dumps({"OutType": out_type, "Content": content}))
+
+
+def _progress(value):
+    task_id = getattr(_context, "task_id", None)
+    if task_id is None:
+        return
+    value = min(1.0, max(getattr(_context, "progress", 0.0) or 0.0, float(value)))
+    if value == getattr(_context, "progress", None):
+        return
+    _context.progress = value
+    parse_utilities.CurrentProgress = value
+    _send("ParseTaskProgress", ParseTaskId=task_id, Progress=value)
+
+
+def _render_progress(value):
+    base = getattr(_context, "render_base", 0.0)
+    _progress(base + (1.0 - base) * value)
+
+
+def _asset_path(directory, name):
+    root = Path(directory).resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or path == root:
+        raise ValueError(f"Invalid asset path: {name}")
+    return path
+
+
+def _absolute_path(path):
+    return str(Path(path).resolve())
+
+
+def _write_atomic(path, payload):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        temporary.write_bytes(payload)
+        _check_stopping()
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _parse_with_progress(sourcepath, option):
+    from mineru.parser import parse
+    from mineru.backend.analysis.pdf import window
+
+    # MinerU 4 has no public progress callback. Keep whole-document postprocessing
+    # and observe completed processing windows, restoring the hook on every exit.
+    original = window._process_pdf_window
+
+    def process_window(file_bytes, document, processing_window, **kwargs):
+        _check_stopping()
+        result = original(file_bytes, document, processing_window, **kwargs)
+        _check_stopping()
+        _progress(0.9 * (processing_window.end + 1) / kwargs["page_count"])
+        return result
+
+    window._process_pdf_window = process_window
+    try:
+        return parse(Path(sourcepath), tier=option)
+    finally:
+        window._process_pdf_window = original
+
+
+def _rewrite_assets(value, replacements):
+    if isinstance(value, list):
+        for item in value:
+            _rewrite_assets(item, replacements)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key == "image_path" and item in replacements:
+                value[key] = replacements[item]
+            elif key == "content" and isinstance(item, str) and "<img" in item.lower():
+                from bs4 import BeautifulSoup
+                markup = BeautifulSoup(item, "html.parser")
+                for image in markup.find_all("img"):
+                    if image.get("src") in replacements:
+                        image["src"] = replacements[image["src"]]
+                value[key] = str(markup)
+            elif isinstance(item, (dict, list)):
+                _rewrite_assets(item, replacements)
+
+
+def do_parse_pdf(sourcepath: str, option: str) -> bool:
+    """Persist a MinerU document and its assets for the matching parse task."""
+    try:
+        _check_stopping()
+        with _database() as connection:
+            row = connection.execute(
+                "SELECT * FROM parsetasks WHERE sourcefile = ? AND option = ?",
+                (str(sourcepath), option),
+            ).fetchone()
+        if row is None:
+            raise ValueError("No matching parse task")
+        target = Path(_absolute_path(row["targfile"]))
+        if row["targfile"] != str(target):
+            with _database() as connection:
+                connection.execute(
+                    "UPDATE parsetasks SET targfile = ? WHERE id = ?",
+                    (str(target), row["id"]),
+                )
+        if row["finish"] == 1:
+            return True
+        if option not in ("standard", "advanced"):
+            raise ValueError(f"Unsupported parse option: {option}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        result = _parse_with_progress(sourcepath, option)
+        _check_stopping()
+
+        from docvortex.export import materialize_middle, validate_materialized_assets
+        from mineru.parser import ParseResult
+
+        middle, assets = materialize_middle(result.middle_json)
+        validate_materialized_assets(middle, assets)
+        data = ParseResult(middle).to_dict()
+        # MinerU names images by page/block, so separate documents need a namespace.
+        prefix = f"{target.stem}_resources/{row['id']}"
+        replacements = {name: f"{prefix}/{name}" for name in assets}
+        _rewrite_assets(data, replacements)
+        with _database() as connection:
+            connection.execute("DELETE FROM images WHERE task = ?", (row["id"],))
+        for name, payload in assets.items():
+            _check_stopping()
+            path = _asset_path(target.parent, replacements[name])
+            _write_atomic(path, payload)
+            with _database() as connection:
+                connection.execute(
+                    "INSERT INTO images(path, time, task) VALUES (?, ?, ?) "
+                    "ON CONFLICT(path) DO UPDATE SET time=excluded.time, task=excluded.task",
+                    (_absolute_path(path), _now(True), row["id"]),
+                )
+        _write_atomic(target, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+        with _database() as connection:
+            finished_at = _now(True)
+            connection.execute(
+                "UPDATE parsetasks SET finish = 1, finish_time = ?, last_use_time = ? WHERE id = ?",
+                (finished_at, finished_at, row["id"]),
+            )
+        _progress(0.9)
+        return True
+    except TaskCancelled:
+        raise
+    except Exception:
+        logger.exception("PDF parsing failed: %s", sourcepath)
+        return False
+
+
+def _load_middle(sourcepath):
+    from mineru.parser import ParseResult
+    return ParseResult.from_json(Path(sourcepath).read_text(encoding="utf-8")).middle_json
+
+
+def _asset_references(data):
+    references = set()
+
+    def visit(value):
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            if value.get("image_path"):
+                references.add(value["image_path"])
+            content = value.get("content")
+            if isinstance(content, str) and "<img" in content.lower():
+                from bs4 import BeautifulSoup
+                for image in BeautifulSoup(content, "html.parser").find_all("img"):
+                    source = image.get("src")
+                    if isinstance(source, str) and source and not source.startswith(("https:", "http:", "data:")):
+                        references.add(source)
+            for item in value.values():
+                if isinstance(item, (dict, list)):
+                    visit(item)
+
+    visit(data)
+    return sorted(references)
+
+
+def render_epub(sourcepath: str, targfile: str):
+    from mineru.render import RenderFormat, render
+    from mineru.render.contracts import EpubRenderOptions
+
+    _check_stopping()
+    middle = _load_middle(sourcepath)
+    _render_progress(0.1)
+
+    def resolve(name):
+        _check_stopping()
+        return _asset_path(Path(sourcepath).parent, name).read_bytes()
+
+    output = render(middle, RenderFormat.EPUB, options=EpubRenderOptions(asset_resolver=resolve))
+    _render_progress(0.9)
+    _write_atomic(Path(targfile), output)
+    _render_progress(1.0)
+
+
+def render_md(sourcepath: str, targfile: str):
+    from mineru.parser import ParseResult
+    from mineru.render import RenderFormat, render
+
+    _check_stopping()
+    middle = _load_middle(sourcepath)
+    data = ParseResult(middle).to_dict()
+    target = Path(targfile)
+    references = _asset_references(data)
+    replacements = {}
+    for index, name in enumerate(references):
+        _check_stopping()
+        source = _asset_path(Path(sourcepath).parent, name)
+        relative = f"{target.stem}_resource/{name}"
+        destination = _asset_path(target.parent, relative)
+        _write_atomic(destination, source.read_bytes())
+        replacements[name] = quote(relative, safe="/")
+        _render_progress(0.1 + 0.6 * (index + 1) / len(references))
+    _rewrite_assets(data, replacements)
+    _render_progress(0.7)
+    output = render(ParseResult.from_dict(data).middle_json, RenderFormat.MARKDOWN)
+    _render_progress(0.9)
+    _write_atomic(target, output.encode("utf-8"))
+    _render_progress(1.0)
+
+
+def _prepare_parse_task(sourcepath, option):
+    with _database() as connection:
+        row = connection.execute("SELECT * FROM parsetasks WHERE sourcefile = ?", (sourcepath,)).fetchone()
+        if row is not None and row["option"] == option:
+            target = _absolute_path(row["targfile"])
+            if row["targfile"] != target:
+                connection.execute("UPDATE parsetasks SET targfile=? WHERE id=?", (target, row["id"]))
+            if row["finish"] and not Path(target).is_file():
+                connection.execute("UPDATE parsetasks SET finish=0, finish_time=NULL WHERE id=?", (row["id"],))
+                return target, False
+            return target, bool(row["finish"])
+        target = _absolute_path(
+            Path(parse_utilities.STORAGE_DIR) / f"{Path(sourcepath).stem}_pdf.json"
+        )
+        collision = connection.execute("SELECT sourcefile FROM parsetasks WHERE targfile = ?", (str(target),)).fetchone()
+        if collision is not None and collision["sourcefile"] != sourcepath:
+            token = sha256(sourcepath.encode("utf-8")).hexdigest()[:16]
+            target = str(Path(target).with_name(f"{Path(target).stem}_{token}.json"))
+        if row is None:
+            connection.execute(
+                "INSERT INTO parsetasks(sourcefile, targfile, option, finish) VALUES (?, ?, ?, 0)",
+                (sourcepath, str(target), option),
+            )
+        else:
+            # The supplied schema permits one cache per source, regardless of tier.
+            connection.execute(
+                "UPDATE parsetasks SET option=?, targfile=?, finish=0, finish_time=NULL WHERE id=?",
+                (option, str(target), row["id"]),
+            )
+        return str(target), False
+
+
+def do_task(sourcepath: str, targfile: str, option: str):
+    _check_stopping()
+    if option not in ("standard", "advanced"):
+        raise ValueError(f"Unsupported parse option: {option}")
+    suffix = Path(targfile).suffix.lower()
+    if suffix not in (".md", ".epub"):
+        raise ValueError(f"Unsupported output format: {suffix}")
+    middle_path, cached = _prepare_parse_task(str(sourcepath), option)
+    _context.render_base = 0.0 if cached else 0.9
+    if not do_parse_pdf(str(sourcepath), option):
+        raise RuntimeError(f"PDF parsing failed: {sourcepath}")
+    _check_stopping()
+    with _database() as connection:
+        connection.execute(
+            "UPDATE parsetasks SET last_use_time = ? WHERE sourcefile = ? AND option = ?",
+            (_now(True), str(sourcepath), option),
+        )
+    if suffix == ".epub":
+        render_epub(middle_path, targfile)
+    else:
+        render_md(middle_path, targfile)
+    parse_utilities.CurrentProgress=0.0
+
+
+def new_parse_task(content=None):
+    global taskleft
+    with _condition:
+        taskleft = True
+        _condition.notify_all()
+
+
+def request_stop():
+    _stopping.set()
+    cleanthread.request_stop()
+    with _condition:
+        _condition.notify_all()
+
+
+def _task_loop():
+    global taskleft
+    failed = set()
+    with _database() as connection:
+        connection.execute("UPDATE generatetasks SET status='waiting' WHERE status='working'")
+    while not _stopping.is_set():
+        if not cleanthread.wait_until_idle():
+            break
+        with _condition:
+            with _database() as connection:
+                rows = connection.execute("SELECT * FROM generatetasks WHERE status != 'finish' ORDER BY id").fetchall()
+            row = next((item for item in rows if item["id"] not in failed), None)
+            if row is None:
+                taskleft = False
+                _condition.wait_for(lambda: taskleft or _stopping.is_set())
+                failed.clear()
+                continue
+        if not cleanthread.wait_until_idle() or _stopping.is_set():
+            break
+        task_id = row["id"]
+        _context.task_id = task_id
+        _context.progress = None
+        try:
+            with _database() as connection:
+                connection.execute(
+                    "UPDATE generatetasks SET status='working', starttime=?, finishtime=NULL WHERE id=?",
+                    (_now(), task_id),
+                )
+            _send(
+                "ParseTaskStart",
+                ParseTaskId=task_id,
+                ParseTaskSourceFile=row["sourcefile"],
+                ParseTaskTargFile=row["targfile"],
+                ParseTaskOption=row["option"],
+            )
+            _progress(0.0)
+            do_task(row["sourcefile"], row["targfile"], row["option"])
+            with _database() as connection:
+                connection.execute(
+                    "UPDATE generatetasks SET status='finish', finishtime=? WHERE id=?", (_now(), task_id),
+                )
+            _send("ParseTaskFinish", ParseTaskId=task_id)
+        except Exception as error:
+            with _database() as connection:
+                connection.execute("UPDATE generatetasks SET status='waiting', finishtime=NULL WHERE id=?", (task_id,))
+            failed.add(task_id)
+            if not isinstance(error, TaskCancelled):
+                logger.exception("Generate task %s failed; retained for retry", task_id)
+        finally:
+            _context.task_id = None
+
+
+def handle_message(message, on_close):
+    data = json.loads(message)
+    if not isinstance(data, dict):
+        raise ValueError("Queue message must be a JSON object")
+    kind = data.get("InType")
+    if kind == "Close":
+        request_stop()
+        on_close()
+    elif kind == "ApplyConfig":
+        parse_utilities.apply_config()
+    elif kind == "NewParseTask":
+        new_parse_task(data.get("Content"))
+    elif kind == "CleanTaskCommit":
+        cleanthread.commit_clean_task(data.get("Content"))
+    else:
+        logger.warning("Unknown queueIn message type: %r", kind)
+
+
+def _message_loop(on_close):
+    while not _stopping.is_set():
+        try:
+            message = parse_utilities.queueIn.get(timeout=0.2)
+        except Empty:
+            continue
+        except (EOFError, OSError, ValueError):
+            request_stop()
+            on_close()
+            return
+        try:
+            handle_message(message, on_close)
+        except Exception:
+            logger.exception("Failed to handle queueIn message")
+
+
+class WorkThreads:
+    """Own the independent single-worker task and message executors."""
+
+    def __init__(self, on_close):
+        self.on_close = on_close
+        self.tasks = None
+        self.messages = None
+        self.cleaning = None
+        self.futures = []
+
+    def start(self):
+        global taskleft
+        if self.tasks is not None:
+            raise RuntimeError("Workers already started")
+        _stopping.clear()
+        cleanthread.reset()
+        taskleft = True
+        self.tasks = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse-task")
+        self.messages = ThreadPoolExecutor(max_workers=1, thread_name_prefix="queue-in")
+        self.cleaning = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clean-task")
+        self.futures = [self.tasks.submit(_task_loop), self.messages.submit(_message_loop, self.on_close),
+                        self.cleaning.submit(cleanthread.clean_loop)]
+
+    def stop(self):
+        request_stop()
+        for executor in (self.messages, self.tasks, self.cleaning):
+            if executor is not None:
+                executor.shutdown(wait=True, cancel_futures=True)
+        for future in self.futures:
+            future.result()
+
+
+def run_renderer(commands, queue_in, queue_out, clean_status=None):
+    """Pass IPC handles through Windows spawn without editing the renderer."""
+    parse_utilities.queueIn = queue_in
+    parse_utilities.queueOut = queue_out
+    if clean_status is not None:
+        parse_utilities.clean_status = clean_status
+    from webviewpage import generate_window
+    generate_window(commands)

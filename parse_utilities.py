@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from multiprocessing import Queue
+from multiprocessing import Array, Queue
+from dataclasses import dataclass
 import os
 import sqlite3
 import sys
@@ -30,6 +31,42 @@ STORAGE_DIR = (
 
 queueIn, queueOut = None, None
 TaskLeft = False
+Cleaning = False
+CurrentProgress=0.0
+
+
+class CleanStatus:
+    def __init__(self):
+        self._values = Array("d", [0.0, 0.0])
+
+    @property
+    def cleaning(self):
+        return bool(self._values[0])
+
+    @cleaning.setter
+    def cleaning(self, value):
+        self._values[0] = bool(value)
+
+    @property
+    def progress(self):
+        return self._values[1]
+
+    @progress.setter
+    def progress(self, value):
+        self._values[1] = float(value)
+
+    def snapshot(self):
+        with self._values.get_lock():
+            return {"cleaning": self.cleaning, "progress": self.progress}
+
+
+@dataclass
+class CleanCurrentTask:
+    days_before: int = -1
+
+
+clean_status = CleanStatus()
+clean_current_task = CleanCurrentTask()
 
 def initialize_queues():
     global queueIn, queueOut

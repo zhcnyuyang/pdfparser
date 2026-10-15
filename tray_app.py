@@ -6,7 +6,8 @@ from threading import Lock
 import pystray
 
 from app_icon import load_icon
-from webviewpage import generate_window
+import parse_utilities
+from workthread import request_stop, run_renderer
 
 
 class TrayApplication:
@@ -34,7 +35,10 @@ class TrayApplication:
             self._release_window()
             self.commands = self.context.Queue()
             self.process = self.context.Process(
-                target=generate_window, args=(self.commands,), name="PDFParserWindow",
+                target=run_renderer,
+                args=(self.commands, parse_utilities.queueIn, parse_utilities.queueOut,
+                      parse_utilities.clean_status),
+                name="PDFParserWindow",
             )
             self.process.start()
 
@@ -53,6 +57,7 @@ class TrayApplication:
             if self.stopping:
                 return
             self.stopping = True
+            request_stop()
             if self.process is not None and self.process.is_alive():
                 self.commands.put("close")
                 self.process.join(timeout=5)
@@ -64,6 +69,7 @@ class TrayApplication:
 
     def run(self):
         try:
+            self.show_window()
             self.icon.run()
         finally:
             self.stop()

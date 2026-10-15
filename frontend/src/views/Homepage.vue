@@ -7,9 +7,11 @@ export default defineComponent({
 </script>
 
 <template>
+  <div class="container-fluid" id="maincontent">
 
+  </div>
 </template>
 
 <style scoped>
-
+@import "../styles/commonstyle.sass";
 </style>

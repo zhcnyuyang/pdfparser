@@ -1,15 +1,13 @@
 <script lang="ts">
 import {defineComponent} from 'vue'
-import DownloadModel from './views/DownloadModel.vue'
 
 export default defineComponent({
-  name: "PreConfig",
-  components: {DownloadModel}
+  name: "PreConfig"
 })
 </script>
 
 <template>
-  <DownloadModel />
+
 </template>
 
 <style scoped>
