@@ -8,5 +8,8 @@ export default defineConfig({
   build: {
     outDir: '../frontpage',
     emptyOutDir: true,
+    rolldownOptions: {
+      input: ['index.html', 'preconfig.html'],
+    },
   },
 })

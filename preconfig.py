@@ -1,4 +1,4 @@
-"""Blocking, main-process MinerU first-run configuration."""
+"""Blocking, main-process storage and MinerU first-run configuration."""
 from __future__ import annotations
 
 import ctypes
@@ -130,20 +130,33 @@ def _activate(root: Path, model: dict | None = None) -> None:
         config.model = ModelConfig(**{**model, "source": "local"})
 
 
-def _configured_path(database: Path) -> str | None:
+def _configured_paths(database: Path) -> tuple[str | None, str | None]:
     with closing(sqlite3.connect(database)) as conn:
-        rows = conn.execute("SELECT mineru_dir FROM settings ORDER BY id DESC")
-        return next((row[0].strip() for row in rows if row[0] and row[0].strip()), None)
+        row = conn.execute("SELECT mineru_dir, storage_dir FROM settings ORDER BY id DESC LIMIT 1").fetchone()
+        if row is None:
+            return None, None
+        return tuple(value.strip() or None if value else None for value in row)
 
 
-def _save_settings(database: Path, path: Path) -> None:
+def _storage_directory(value: str) -> Path:
+    try:
+        root = _directory(value)
+        with TemporaryDirectory(prefix=".write-check-", dir=root):
+            pass
+        return root
+    except (OSError, ValueError) as error:
+        raise ValueError(f"解析中间文件存储目录不可用：{error}") from error
+
+
+def _save_settings(database: Path, path: Path, storage: Path) -> None:
     with closing(sqlite3.connect(database)) as conn, conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN IMMEDIATE")
         latest = conn.execute("SELECT * FROM settings ORDER BY id DESC LIMIT 1").fetchone()
         values = dict(latest) if latest else {"option": "standard"}
         values.pop("id", None)
-        values.update(mineru_dir=str(path), confirmed_time=datetime.now().isoformat(timespec="seconds"))
+        values.update(mineru_dir=str(path), storage_dir=str(storage),
+                      confirmed_time=datetime.now().isoformat(timespec="seconds"))
         columns = ", ".join('"' + name.replace('"', '""') + '"' for name in values)
         placeholders = ", ".join("?" for _ in values)
         conn.execute(f"INSERT INTO settings ({columns}) VALUES ({placeholders})", tuple(values.values()))
@@ -174,7 +187,8 @@ class PreconfigApi:
             return dict(self._state)
 
     def get_initial_state(self):
-        default = Path(os.environ.get("MINERU_HOME") or Path.home() / ".mineru").expanduser().resolve()
+        configured, storage = _configured_paths(self._database)
+        default = Path(configured or os.environ.get("MINERU_HOME") or Path.home() / ".mineru").expanduser().resolve()
         existing = ""
         try:
             root, _ = _inspect_installation(str(default))
@@ -182,7 +196,7 @@ class PreconfigApi:
         except (OSError, ValueError, yaml.YAMLError):
             pass
         return {"existing": existing, "suggested": str(default), "home": str(Path.home()),
-                "drives": self.get_drives()}
+                "storage_dir": storage or str(parse_utilities.STORAGE_DIR.resolve()), "drives": self.get_drives()}
 
     def get_drives(self):
         if sys.platform == "win32":
@@ -224,13 +238,14 @@ class PreconfigApi:
         target.mkdir()
         return self.list_directory(str(target), installing)
 
-    def start(self, mode: str, value: str):
+    def start(self, mode: str, value: str, storage_value: str):
         with self._lock:
             if self._state["phase"] not in ("idle", "error", "cancelled"):
                 raise ValueError("当前操作尚未结束。")
             if mode not in ("existing", "install"):
                 raise ValueError("未知的安装方式。")
             root = _directory(value)
+            storage = _storage_directory(storage_value)
             if mode == "install":
                 _check_space(root)
                 if (root / "config.yaml").exists():
@@ -240,7 +255,7 @@ class PreconfigApi:
             self._cancel.clear()
             self._update(phase="checking", message="正在检查安装目录", path=str(root),
                          error="", percent=0, downloaded=0, total=0)
-            self._worker = Thread(target=self._prepare, args=(mode, root), name="mineru-setup")
+            self._worker = Thread(target=self._prepare, args=(mode, root, storage), name="mineru-setup")
             self._worker.start()
             return self.get_status()
 
@@ -248,16 +263,17 @@ class PreconfigApi:
         if self._cancel.is_set():
             raise _DownloadCancelled()
 
-    def _prepare(self, mode: str, root: Path):
+    def _prepare(self, mode: str, root: Path, storage: Path):
         try:
             if mode == "install":
                 self._download(root)
             self._check_cancelled()
             root, model = _inspect_installation(str(root))
+            storage = _storage_directory(str(storage))
             with self._lock:
                 self._check_cancelled()
                 _activate(root, model)
-                _save_settings(self._database, root)
+                _save_settings(self._database, root, storage)
                 self._update(phase="ready", percent=100, message="配置已保存", error="")
         except _DownloadCancelled:
             self._update(phase="cancelled", message="下载已取消，已下载的文件已保留。", error="")
@@ -367,7 +383,7 @@ class PreconfigApi:
     def confirm(self):
         with self._lock:
             if self._state["phase"] != "ready":
-                raise ValueError("请先完成 MinerU 配置。")
+                raise ValueError("请先完成存储目录和 MinerU 配置。")
             self._confirmed = True
         if self._window is not None:
             self._window.destroy()
@@ -388,17 +404,19 @@ def _serve_preconfig(environ, start_response):
     return serve_frontpage(environ, start_response)
 
 
-def ensure_mineru_configured() -> None:
+def ensure_configured() -> None:
     database = parse_utilities.DATABASE_FILE
-    configured = _configured_path(database)
-    if configured is not None:
+    configured, storage = _configured_paths(database)
+    if configured is not None and storage is not None:
+        _storage_directory(storage)
         _activate(Path(configured))
+        parse_utilities.apply_config()
         return
     page = FRONTPAGE_DIR / "preconfig.html"
     if not page.is_file():
         raise FileNotFoundError(f"Frontend page not found: {page}. Run npm run build in frontend/.")
     api = PreconfigApi(database)
-    api._window = webview.create_window("PDF Parser - MinerU 配置", _serve_preconfig, js_api=api,
+    api._window = webview.create_window("PDF Parser - 首次配置", _serve_preconfig, js_api=api,
                                        width=860, height=680, min_size=(560, 560))
     api._window.events.closing += api._on_closing
     with TemporaryDirectory(prefix="pdfparser-preconfig-") as directory:

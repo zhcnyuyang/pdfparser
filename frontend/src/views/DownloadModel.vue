@@ -9,12 +9,12 @@ type Drive = { path: string; free: number; total: number; available: boolean }
 type Directory = { path: string; parent: string; free: number; folders: { name: string; path: string }[] }
 type Status = { phase: Phase; message: string; percent: number; downloaded: number; total: number; path: string; error: string }
 type Api = {
-  get_initial_state(): Promise<{ existing: string; suggested: string; home: string; drives: Drive[] }>
+  get_initial_state(): Promise<{ existing: string; suggested: string; storage_dir: string; home: string; drives: Drive[] }>
   get_status(): Promise<Status>
   get_drives(): Promise<Drive[]>
   list_directory(path: string, installing: boolean): Promise<Directory>
   create_directory(parent: string, name: string, installing: boolean): Promise<Directory>
-  start(mode: Mode, path: string): Promise<Status>
+  start(mode: Mode, path: string, storagePath: string): Promise<Status>
   cancel(): Promise<Status>
   confirm(): Promise<boolean>
 }
@@ -22,6 +22,7 @@ type Api = {
 const mode = ref<Mode>('existing')
 const existingPath = ref('')
 const installPath = ref('')
+const storagePath = ref('')
 const selectedPath = computed({
   get: () => mode.value === 'existing' ? existingPath.value : installPath.value,
   set: (value: string) => { if (mode.value === 'existing') existingPath.value = value; else installPath.value = value },
@@ -62,6 +63,7 @@ async function connect() {
     api = bridge
     existingPath.value = initial.existing
     installPath.value = initial.suggested
+    storagePath.value = initial.storage_dir
     home.value = initial.home
     drives.value = initial.drives
     mode.value = initial.existing ? 'existing' : 'install'
@@ -95,7 +97,7 @@ async function start() {
   if (!api || submitting.value) return
   submitting.value = true
   error.value = ''
-  try { status.value = await api.start(mode.value, selectedPath.value) }
+  try { status.value = await api.start(mode.value, selectedPath.value, storagePath.value) }
   catch (cause) { error.value = messageOf(cause) }
   finally { submitting.value = false }
 }
@@ -126,6 +128,13 @@ const folderError = ref('')
 const folderLoading = ref(false)
 const creating = ref(false)
 const newFolderInput = ref<HTMLInputElement>()
+const directoryTarget = ref<'mineru' | 'storage'>('mineru')
+const choosingInstallDirectory = computed(() => directoryTarget.value === 'mineru' && mode.value === 'install')
+
+function browseDirectory(target: 'mineru' | 'storage') {
+  directoryTarget.value = target
+  openFileDialog()
+}
 
 async function navigate(path: string) {
   if (!api || folderLoading.value) return
@@ -133,7 +142,7 @@ async function navigate(path: string) {
   folderError.value = ''
   directory.value = undefined
   try {
-    const result = await api.list_directory(path, mode.value === 'install')
+    const result = await api.list_directory(path, choosingInstallDirectory.value)
     directory.value = result
     directoryPath.value = result.path
     creating.value = false
@@ -151,12 +160,12 @@ async function openDirectoryBrowser() {
   directoryDialog.value?.showModal()
   try {
     drives.value = await api.get_drives()
-    const path = selectedPath.value || home.value
+    const path = (directoryTarget.value === 'storage' ? storagePath.value : selectedPath.value) || home.value
     const drive = drives.value.find(item => path.toLowerCase().startsWith(item.path.toLowerCase()))
-    if (mode.value === 'existing' || drive?.available) await navigate(path)
+    if (!choosingInstallDirectory.value || drive?.available) await navigate(path)
     if (!directory.value && path !== home.value) {
       const homeDrive = drives.value.find(item => home.value.toLowerCase().startsWith(item.path.toLowerCase()))
-      if (mode.value === 'existing' || homeDrive?.available) await navigate(home.value)
+      if (!choosingInstallDirectory.value || homeDrive?.available) await navigate(home.value)
     }
   } catch (cause) { folderError.value = messageOf(cause) }
 }
@@ -172,7 +181,7 @@ async function createFolder() {
   folderLoading.value = true
   folderError.value = ''
   try {
-    const result = await api.create_directory(directory.value.path, folderName.value.trim(), mode.value === 'install')
+    const result = await api.create_directory(directory.value.path, folderName.value.trim(), choosingInstallDirectory.value)
     directory.value = result
     directoryPath.value = result.path
     folderName.value = ''
@@ -183,7 +192,8 @@ async function createFolder() {
 
 function selectDirectory() {
   if (!directory.value || folderLoading.value) return
-  selectedPath.value = directory.value.path
+  if (directoryTarget.value === 'storage') storagePath.value = directory.value.path
+  else selectedPath.value = directory.value.path
   error.value = ''
   directoryDialog.value?.close()
 }
@@ -197,11 +207,20 @@ function selectDirectory() {
       <span class="badge text-bg-light border ms-auto">MinerU 4</span>
     </header>
     <section class="setup-body">
-      <h1 class="h4 mb-4">配置 MinerU</h1>
+      <h1 class="h4 mb-4">配置解析中间文件存储路径</h1>
       <div v-if="loading" class="d-flex align-items-center gap-2 text-secondary py-4" role="status">
         <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>正在查找本地安装...
       </div>
       <template v-else>
+        <fieldset :disabled="!connected || busy || ready || submitting" class="mb-4 pb-4 border-bottom">
+          <label for="storage-path" class="form-label">解析中间文件存储目录</label>
+          <div class="input-group path-input">
+            <input id="storage-path" v-model="storagePath" class="form-control" type="text" spellcheck="false" autocomplete="off" />
+            <button class="btn btn-outline-secondary" type="button" @click="browseDirectory('storage')"><i class="bi bi-folder2-open me-2" aria-hidden="true"></i>浏览</button>
+          </div>
+          <div class="small text-secondary mt-2">用于存放解析生成的中间文件和图片缓存，请选择可写入的目录。</div>
+        </fieldset>
+        <h2 class="h4 mb-4">配置 MinerU</h2>
         <fieldset :disabled="!connected || busy || ready || submitting" class="mb-4">
           <legend class="small text-secondary mb-3">安装方式</legend>
           <div class="mode-options border rounded">
@@ -218,7 +237,7 @@ function selectDirectory() {
           <label for="mineru-path" class="form-label mt-4">{{ mode === 'existing' ? 'MinerU 安装目录' : '安装到' }}</label>
           <div class="input-group path-input">
             <input id="mineru-path" v-model="selectedPath" class="form-control" type="text" spellcheck="false" autocomplete="off" />
-            <button class="btn btn-outline-secondary" type="button" @click="openFileDialog()"><i class="bi bi-folder2-open me-2" aria-hidden="true"></i>浏览</button>
+            <button class="btn btn-outline-secondary" type="button" @click="browseDirectory('mineru')"><i class="bi bi-folder2-open me-2" aria-hidden="true"></i>浏览</button>
           </div>
           <div v-if="mode === 'install'" class="small text-secondary mt-2">磁盘可用空间至少 10 GB</div>
         </fieldset>
@@ -240,21 +259,21 @@ function selectDirectory() {
       </template>
     </section>
     <footer class="setup-footer border-top">
-      <span class="small text-secondary">{{ ready ? 'MinerU 已就绪' : '本地模型' }}</span>
+      <span class="small text-secondary">{{ ready ? '配置已就绪' : '存储目录与本地模型' }}</span>
       <button v-if="busy" class="btn btn-outline-secondary ms-auto" :disabled="status.phase === 'cancelling'" @click="cancel"><i class="bi bi-x-lg me-2" aria-hidden="true"></i>{{ status.phase === 'cancelling' ? '正在取消' : '取消下载' }}</button>
       <button v-else-if="ready" class="btn btn-primary ms-auto" :disabled="submitting" @click="confirm"><i class="bi bi-check-lg me-2" aria-hidden="true"></i>确定</button>
-      <button v-else class="btn btn-primary ms-auto" :disabled="!connected || loading || submitting || !selectedPath.trim()" @click="start"><i :class="mode === 'existing' ? 'bi bi-folder-check' : 'bi bi-download'" class="me-2" aria-hidden="true"></i>{{ mode === 'existing' ? '使用此目录' : '下载安装' }}</button>
+      <button v-else class="btn btn-primary ms-auto" :disabled="!connected || loading || submitting || !selectedPath.trim() || !storagePath.trim()" @click="start"><i :class="mode === 'existing' ? 'bi bi-folder-check' : 'bi bi-download'" class="me-2" aria-hidden="true"></i>{{ mode === 'existing' ? '保存配置' : '下载安装' }}</button>
     </footer>
     <dialog ref="directoryDialog" class="directory-dialog" aria-labelledby="directory-title">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 id="directory-title" class="modal-title fs-5">选择{{ mode === 'install' ? '安装' : 'MinerU' }}目录</h2>
+          <h2 id="directory-title" class="modal-title fs-5">{{ directoryTarget === 'storage' ? '选择解析中间文件存储目录' : `选择${mode === 'install' ? '安装' : 'MinerU'}目录` }}</h2>
           <button class="btn-close" aria-label="关闭目录选择" title="关闭" @click="directoryDialog?.close()"></button>
         </div>
         <div class="modal-body">
           <div class="drive-list mb-3">
-            <button v-for="drive in drives" :key="drive.path" class="btn btn-outline-secondary drive-button" :class="{ active: directory?.path.toLowerCase().startsWith(drive.path.toLowerCase()) }" :disabled="folderLoading || !drive.total || (mode === 'install' && !drive.available)" @click="navigate(drive.path)">
-              <i class="bi bi-hdd" aria-hidden="true"></i><span><strong>{{ drive.path }}</strong><span class="d-block small">{{ drive.total ? `可用 ${size(drive.free)}` : '不可用' }}</span><span v-if="mode === 'install' && drive.total && !drive.available" class="d-block small">空间不足 10 GB</span></span>
+            <button v-for="drive in drives" :key="drive.path" class="btn btn-outline-secondary drive-button" :class="{ active: directory?.path.toLowerCase().startsWith(drive.path.toLowerCase()) }" :disabled="folderLoading || !drive.total || (choosingInstallDirectory && !drive.available)" @click="navigate(drive.path)">
+              <i class="bi bi-hdd" aria-hidden="true"></i><span><strong>{{ drive.path }}</strong><span class="d-block small">{{ drive.total ? `可用 ${size(drive.free)}` : '不可用' }}</span><span v-if="choosingInstallDirectory && drive.total && !drive.available" class="d-block small">空间不足 10 GB</span></span>
             </button>
           </div>
           <form class="input-group mb-3" @submit.prevent="navigate(directoryPath)">

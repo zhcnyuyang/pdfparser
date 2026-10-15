@@ -6,4 +6,4 @@ import preconfig
 def backend_init():
     parse_utilities.initialize_queues()
     parse_utilities.initialize_database()
-    preconfig.ensure_mineru_configured()
+    preconfig.ensure_configured()
