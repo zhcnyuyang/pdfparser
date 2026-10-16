@@ -15,10 +15,16 @@ export default defineComponent({
 
 <template>
   <div class="normalcard container-fluid rounded-2 shadow-sm border d-flex align-items-center justify-content-start" :style="{ backgroundColor: color }">
-    <h4 class="text-white text-start my-0">{{ text }}</h4>
+    <h3 class="text-white text-start my-0" id="section-title">{{ text }}</h3>
   </div>
 </template>
 
 <style scoped>
 @import "../styles/commonstyle.sass";
+
+#section-title{
+  font-size: 18px;
+  font-weight: bold;
+  color: white;
+}
 </style>

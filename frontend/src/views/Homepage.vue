@@ -22,7 +22,7 @@ export default defineComponent({
   <div class="container-fluid" id="maincontent">
     <SectionTitle text="欢迎使用PDF Parser" color="#007bff" />
     <CleanProgressBar v-if="configStore.getCleanStatus.cleaning === true" />
-    <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white"
+    <div class="maincard container-fluid rounded-0 shadow-sm border bg-white"
       id="homepagemaincard">
 
     </div>
@@ -35,11 +35,5 @@ export default defineComponent({
 #maincontent {
   height: 100%;
   min-height: 0;
-}
-
-#homepagemaincard{
-  flex: 1;
-  min-height: 50vh;
-  margin-top: 5px;
 }
 </style>

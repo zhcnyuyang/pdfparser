@@ -1,14 +1,30 @@
 <script lang="ts">
 import {defineComponent} from 'vue'
+import CleanProgressBar from "../components/CleanProgressBar.vue";
+import SectionTitle  from "../components/SectionTitle.vue";
+import { useConfigStore } from '../stores/configstore'
 
 export default defineComponent({
-  name: "Settings"
+  name: "Settings",
+  components: {
+    CleanProgressBar,
+    SectionTitle
+  },
+  setup() {
+    const configStore = useConfigStore()
+
+    return { configStore }
+  }
 })
 </script>
 
 <template>
   <div class="container-fluid" id="maincontent">
+    <SectionTitle text="PDF Parser设置" color="purple" />
+    <div class="maincard container-fluid rounded-0 shadow-sm border bg-white"
+         id="settingspagemaincard">
 
+    </div>
   </div>
 </template>
 

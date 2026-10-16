@@ -81,6 +81,15 @@ export const useParseTaskStore = defineStore('task', {
         getTaskDone(): Task[] {
             return this.taskDone
         },
+        isTaskDoingEmpty(): boolean {
+            return Object.keys(this.taskDoing).length === 0
+        },
+        isTaskDoneEmpty(): boolean {
+            return this.taskDone.length === 0
+        },
+        isTaskWaitingEmpty(): boolean {
+            return this.taskWaiting.length === 0
+        },
         getTaskUndoneCount(): number {
             return this.taskWaiting.length + (this.taskDoing.id ? 1 : 0)
         },
