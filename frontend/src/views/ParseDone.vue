@@ -20,7 +20,7 @@ export default defineComponent({
 <template>
   <div class="container-fluid" id="maincontent">
     <SectionTitle text="已完成解析文件" color="brown"/>
-    <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white" v-if="parseTaskStore.isTaskDoneEmpty === true">
+    <div class="normalcard container-fluid rounded-0" v-if="parseTaskStore.isTaskDoneEmpty === true">
       <div class="small mb-1">当前暂无已完成的任务。</div>
     </div>
 
