@@ -26,7 +26,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div class="page-shell d-flex">
-    <aside class="sidebar bg-primary p-3 d-flex flex-column flex-shrink-0">
+    <aside class="sidebar bg-primary p-3 d-flex flex-column flex-shrink-0" style="overflow-y: auto">
       <nav class="nav nav-pills flex-column flex-grow-1 gap-1" aria-label="主导航">
         <button class="nav-link sidebar-button" id="createnew" type="button" :disabled="!pywebviewReady" @click="createTask([])">
           <i class="bi bi-plus-circle" aria-hidden="true"></i>
@@ -35,9 +35,18 @@ onUnmounted(() => {
 
         <splitter class="my-2" />
 
+        <div class="small text-center text-white-50 mt-4 mb-1">通用</div>
         <RouterLink class="nav-link sidebar-link" to="/home">
           <i class="bi bi-house-door-fill" aria-hidden="true"></i>
           <span>首页</span>
+        </RouterLink>
+        <RouterLink class="nav-link sidebar-link" to="/settings">
+          <i class="bi bi-gear-fill" aria-hidden="true"></i>
+          <span>设置</span>
+        </RouterLink>
+        <RouterLink class="nav-link sidebar-link" to="/about">
+          <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
+          <span>关于</span>
         </RouterLink>
 
         <splitter class="my-2" />
@@ -64,18 +73,6 @@ onUnmounted(() => {
           <span>已完成（文档翻译）</span>
           <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
         </span>
-
-        <splitter class="my-2" />
-
-        <div class="small text-center text-white-50 mt-4 mb-1">通用</div>
-        <RouterLink class="nav-link sidebar-link" to="/settings">
-          <i class="bi bi-gear-fill" aria-hidden="true"></i>
-          <span>设置</span>
-        </RouterLink>
-        <RouterLink class="nav-link sidebar-link" to="/about">
-          <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
-          <span>关于</span>
-        </RouterLink>
 
         <!--关闭按钮，居于左侧导航最底部，高度略高，宽度与链接一致，红底白字，请运行代码提示修改为居于左侧栏最底部-->
         <button class="nav-link sidebar-button mt-auto" type="button" :disabled="!pywebviewReady" @click="shutDown">
