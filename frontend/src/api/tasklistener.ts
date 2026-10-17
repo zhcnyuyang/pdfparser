@@ -18,7 +18,7 @@ function onTaskUpdate(data: string):void {
     else if (jsonObject.OutType === 'ParseTaskFinish')
     {
         const taskStore = useParseTaskStore()
-        taskStore.removeTaskDoing()
+        taskStore.removeTaskDoing(jsonObject.Content.ParseTaskId)
     }
     else if (jsonObject.OutType === 'ParseTaskProgress' ||
              jsonObject.OutType === 'TaskUpdate')

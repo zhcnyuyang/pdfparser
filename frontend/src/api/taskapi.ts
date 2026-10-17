@@ -1,5 +1,8 @@
 import { type ApiParseTask, type ApiParseFinishTask, filterSupportedFiles } from './ApiFormat.ts'
 import { type Task, useParseTaskStore } from '../stores/taskstore.ts'
+import { useConfigStore } from '../stores/configstore.ts'
+import { createApp, h } from 'vue'
+import CreateParseTask, { type CreateParseTaskResult } from '../components/CreateParseTask.vue'
 
 export type TaskFrontInput = {
     sourcefile: string
@@ -128,12 +131,62 @@ export function parseTaskMore(id: number): void {
     });
 }
 
-export function createTask(inputFilePaths: string[]): void {
+function openCreateTaskDialog(
+    initialFiles: string[],
+    defaultOption: string
+): Promise<CreateParseTaskResult | null> {
+    return new Promise(resolve => {
+        const host = document.createElement('div')
+        document.body.appendChild(host)
+
+        let closed = false
+        const finish = (result: CreateParseTaskResult | null) => {
+            if (closed) return
+            closed = true
+            app.unmount()
+            host.remove()
+            resolve(result)
+        }
+
+        const app = createApp({
+            render: () => h(CreateParseTask, {
+                initialFiles,
+                defaultOption,
+                onConfirm: (result: CreateParseTaskResult) => finish(result),
+                onCancel: () => finish(null)
+            })
+        })
+        app.mount(host)
+    })
+}
+
+export async function createTask(inputFilePaths: string[]): Promise<void> {
     // Filter the input file paths to only include supported formats
     const supportedFiles:string[] = filterSupportedFiles(inputFilePaths);
+    const configStore = useConfigStore()
+    const result = await openCreateTaskDialog(supportedFiles, configStore.getConfig.option)
+    if (!result) return
 
-    if (supportedFiles.length === 0) {
-        console.warn('No supported files to create tasks.');
-        return;
+    let taskId = Date.now()
+    const tasks: Task[] = result.files.flatMap(sourcePath =>
+        result.outputs.map(output => ({
+            id: taskId++,
+            sourcePath,
+            targetPath: output.directory,
+            finished: false,
+            progress: 0,
+            option: result.option
+        }))
+    )
+
+    useParseTaskStore().addMoreThanOneTask(tasks)
+}
+
+export function getPathFileType(inputPath: string): string{
+    const parts: string[] = inputPath.split('.')
+    if (parts.length > 1) {
+        return parts[parts.length - 1]
     }
+
+    return 'No Format'
 }

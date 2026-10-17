@@ -9,19 +9,29 @@ export interface Task {
     option: string | 'standard'
 }
 
+interface ParseTaskState {
+    taskDoing: Task[]
+    taskDone: Task[]
+    taskWaiting: Task[]
+    newDone: boolean
+}
+
 export const useParseTaskStore = defineStore('task', {
-    state: () => ({
-        taskDoing: {} as Task,
+    state: (): ParseTaskState => ({
+        taskDoing: [] as Task[],
         taskDone: [] as Task[],
         taskWaiting: [] as Task[],
         newDone: false
     }),
     actions: {
-        removeTaskDoing():void {
-            this.taskDoing = {} as Task
+        removeTaskDoing(taskId: number):void {
+            this.taskDoing = this.taskDoing.filter(t => t.id !== taskId)
         },
         adjustTaskDoing(task: Task):void {
-            this.taskDoing = task
+            const index = this.taskDoing.findIndex(t => t.id === task.id)
+            if (index !== -1) {
+                this.taskDoing[index] = task
+            }
         },
         addTask(task:Task):void {
             this.taskWaiting.push(task)
@@ -47,23 +57,17 @@ export const useParseTaskStore = defineStore('task', {
         insertTaskDoneAtBeginning(tasks: Task[]):void {
             this.taskDone.unshift(...tasks)
         },
-        getTaskTargFileType(): string {
-            if (this.taskDoing.targetPath) {
-                const parts: string[] = this.taskDoing.targetPath.split('.')
-                if (parts.length > 1) {
-                    return parts[parts.length - 1]
-                }
-            }
-            return ''
-        },
         clearTaskWaiting():void {
             this.taskWaiting = []
         },
         clearTaskDone():void {
             this.taskDone = []
         },
+        clearTaskDoing():void {
+            this.taskDoing = []
+        },
         AllClear():void {
-            this.taskDoing = {} as Task
+            this.taskDoing = []
             this.taskWaiting = []
             this.taskDone = []
         },
@@ -72,7 +76,7 @@ export const useParseTaskStore = defineStore('task', {
         }
     },
     getters: {
-        getTaskDoing(): Task {
+        getTaskDoing(): Task[] {
             return this.taskDoing
         },
         getTaskWaiting(): Task[] {
@@ -91,10 +95,29 @@ export const useParseTaskStore = defineStore('task', {
             return this.taskWaiting.length === 0
         },
         getTaskUndoneCount(): number {
-            return this.taskWaiting.length + (this.taskDoing.id ? 1 : 0)
+            return this.taskWaiting.length + this.taskDoing.length
         },
         ifnewDone(): boolean {
             return this.newDone
+        },
+        getTaskDoingOfId(): (inId: number) => Task {
+            return (inId: number): Task =>
+                this.taskDoing.find(task => task.id === inId) ?? ({} as Task)
+        },
+        getTaskDoneOfId(): (inId: number) => Task {
+            return (inId: number): Task =>
+                this.taskDone.find(task => task.id === inId) ?? ({} as Task)
+        },
+        getTaskWaitingOfId(): (inId: number) => Task {
+            return (inId: number): Task =>
+                this.taskWaiting.find(task => task.id === inId) ?? ({} as Task)
+        },
+        getTaskOfId(): (inId: number) => Task {
+            return (inId: number): Task =>
+                this.taskWaiting.find(task => task.id === inId) ??
+                this.taskDoing.find(task => task.id === inId) ??
+                this.taskDone.find(task => task.id === inId) ??
+                ({} as Task)
         }
     }
 })
