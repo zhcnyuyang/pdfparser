@@ -167,19 +167,15 @@ export async function createTask(inputFilePaths: string[]): Promise<void> {
     const result = await openCreateTaskDialog(supportedFiles, configStore.getConfig.option)
     if (!result) return
 
-    let taskId = Date.now()
-    const tasks: Task[] = result.files.flatMap(sourcePath =>
+    const tasks: TaskFrontInput[] = result.files.flatMap(sourcePath =>
         result.outputs.map(output => ({
-            id: taskId++,
-            sourcePath,
-            targetPath: output.directory,
-            finished: false,
-            progress: 0,
+            sourcefile: sourcePath,
+            targetfile: output.directory,
             option: result.option
         }))
     )
 
-    useParseTaskStore().addMoreThanOneTask(tasks)
+    pywebview?.api.parse_task_new(tasks)
 }
 
 export function getPathFileType(inputPath: string): string{
