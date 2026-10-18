@@ -33,7 +33,12 @@ class WebApi:
             connection.execute("PRAGMA foreign_keys = ON")
             with connection:
                 if many:
-                    cursor = connection.executemany(sql, parameters)
+                    rows = []
+                    for parameter in parameters:
+                        cursor = connection.execute(sql, parameter)
+                        if cursor.description is not None:
+                            rows.extend(dict(row) for row in cursor.fetchall())
+                    return rows
                 else:
                     cursor = connection.execute(sql, parameters)
                 if cursor.description is not None:
@@ -69,13 +74,20 @@ class WebApi:
             (task["sourcefile"], task["targfile"], task["option"])
             for task in tasks
         ]
-        self._execute(
+        rows = self._execute(
             "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
-            "VALUES (?, ?, ?, 'waiting')",
+            "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
             parameters,
             many=True,
         )
+        self._notify_frontend("ParseTaskCreated", [{
+            "ParseTaskId": row["id"],
+            "ParseTaskSourceFile": row["sourcefile"],
+            "ParseTaskTargFile": row["targfile"],
+            "ParseTaskOption": row["option"],
+        } for row in rows])
         self._send("NewParseTask")
+
 
     def config_system(self, config: dict) -> None:
         from datetime import datetime

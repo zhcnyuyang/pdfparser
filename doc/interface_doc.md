@@ -226,7 +226,28 @@ ParseTaskId，目标任务的id，取数据库中generatetasks表该任务行的
 }
 ```
 
-### 4.5 处理流程
+### 4.5 解析任务创建完成信号
+
+#### 结构
+
+##### OutType
+
+值为ParseTaskCreated
+
+##### Content
+
+**Content**
+
+一个结构体数组，每一项包含以下字段：
+**ParseTaskId**，目标任务的id，取数据库中generatetasks表该任务行的id列值。
+
+ParseTaskSourceFile
+
+ParseTaskTargFile
+
+ParseTaskOption
+
+### 4.6 处理流程
 
 渲染进程建立之后，建立一个线程池，线程数为1。监听queueOut管道，收到消息之后，直接将整个消息的字符串（无需解析，就发字符串本身），原封不动转发给前端。转发方式如下：
 通过evaluate_js，调用前端的window.taskListener.onTaskUpdate函数。该函数的参数是一个字符串类型。直接将消息字符串加到参数里，调用该函数即可。消息由前端负责处理。不要编辑前端内容。
@@ -328,7 +349,9 @@ ParseTaskOption，取数据库中generatetasks表该任务行的option列值。d
 
 在config_system的结尾
 
-### 5.7 发送流程
+### 5.7 解析任务新建信号
+
+### 5.8 发送流程
 
 通过evaluate_js，调用前端的window.taskListener.onTaskUpdate函数。该函数的参数是一个字符串类型。直接将消息字符串加到参数里，调用该函数即可。消息由前端负责处理。不要编辑前端内容。
 
