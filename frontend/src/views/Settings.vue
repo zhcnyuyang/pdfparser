@@ -23,7 +23,12 @@ export default defineComponent({
     <SectionTitle text="PDF Parser设置" color="purple" />
     <div class="maincard container-fluid rounded-0 shadow-sm border bg-white"
          id="settingspagemaincard">
-
+      <div class="normalcard container-lg rounded-0 shadow-sm border bg-white">
+        <div class="h2">PDF Parser设置</div>
+      </div>
+      <div class="normalcard container-lg rounded-0 shadow-sm border bg-white">
+        <div class="h2">临时文件清理</div>
+      </div>
     </div>
   </div>
 </template>
