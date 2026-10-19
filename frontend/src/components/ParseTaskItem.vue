@@ -36,7 +36,7 @@ export default defineComponent({
 </script>
 
 <template>
-  <div class="normalcard container-fluid taskcard">
+  <div class="normalcard container-fluid taskcard rounded-0 shadow-sm border">
     <div class="taskcardimghead">
       <img
           v-if="getPathFileType(parseTaskStore.getTaskOfId(taskId).targetPath) == 'epub'"

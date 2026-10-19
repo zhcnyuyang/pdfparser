@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import sys
+from pathlib import Path
 
 
 class WebApi:
@@ -69,9 +73,51 @@ class WebApi:
     def shut_down(self) -> None:
         self._send("Close")
 
+    def select_source_files(self) -> list[str]:
+        if self._window is None:
+            raise RuntimeError("Window is not initialized")
+        selected = self._window.create_file_dialog(
+            allow_multiple=True,
+            file_types=("PDF files (*.pdf)",),
+        )
+        return [str(Path(path).resolve()) for path in selected or ()]
+
+    def get_directory_browser_state(self) -> dict:
+        if sys.platform == "win32":
+            import ctypes
+            mask = ctypes.windll.kernel32.GetLogicalDrives()
+            roots = [Path(f"{chr(65 + index)}:/") for index in range(26) if mask & (1 << index)]
+        else:
+            roots = [Path("/")]
+        drives = []
+        for root in roots:
+            try:
+                usage = shutil.disk_usage(root)
+                drives.append({"path": str(root), "free": usage.free, "total": usage.total})
+            except OSError:
+                drives.append({"path": str(root), "free": 0, "total": 0})
+        return {"home": str(Path.home()), "drives": drives}
+
+    def list_directory(self, value: str) -> dict:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("请选择目录。")
+        root = Path(os.path.expandvars(value.strip())).expanduser()
+        if not root.is_absolute() or not root.is_dir():
+            raise ValueError("目录不存在或无法访问。")
+        root = root.resolve()
+        folders = []
+        for child in root.iterdir():
+            try:
+                if child.is_dir():
+                    folders.append({"name": child.name, "path": str(child)})
+            except OSError:
+                continue
+        return {"path": str(root), "parent": str(root.parent),
+                "folders": sorted(folders, key=lambda item: item["name"].casefold())}
+
     def parse_task_new(self, tasks: list[dict]) -> None:
         parameters = [
-            (task["sourcefile"], task["targfile"], task["option"])
+            (task["sourcefile"], task["targetfile"], task["option"])
             for task in tasks
         ]
         rows = self._execute(

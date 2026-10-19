@@ -8,6 +8,16 @@ type PywebviewApi = {
   config_system(config: any): Promise<void>
   get_current_clean_status(): Promise<any>
   do_clean(day: int): Promise<void>
+  select_source_files(): Promise<string[]>
+  get_directory_browser_state(): Promise<{
+    home: string
+    drives: Array<{ path: string; free: number; total: number }>
+  }>
+  list_directory(path: string): Promise<{
+    path: string
+    parent: string
+    folders: Array<{ name: string; path: string }>
+  }>
 
   parse_task_new(task: ApiParseTaskInput): Promise<void>
   parse_task_modify(task: ApiParseTask): Promise<void>

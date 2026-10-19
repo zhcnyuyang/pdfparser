@@ -1,6 +1,6 @@
 import {type Config, type CleanStatus, useConfigStore } from '../stores/configstore.ts'
 
-function onConfigUpdate(data: string):void {
+export function onConfigUpdate(data: string):void {
     let jsonObject:any = JSON.parse(data);
     if(jsonObject.OutType === "ConfigUpdate") {
         const configStore = useConfigStore();
@@ -20,4 +20,4 @@ function onConfigUpdate(data: string):void {
     }
 }
 
-export default onConfigUpdate
+// export default onConfigUpdate

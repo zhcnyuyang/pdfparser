@@ -170,12 +170,20 @@ export async function createTask(inputFilePaths: string[]): Promise<void> {
     const tasks: TaskFrontInput[] = result.files.flatMap(sourcePath =>
         result.outputs.map(output => ({
             sourcefile: sourcePath,
-            targetfile: output.directory,
+            targetfile: joinOutputPath(output.directory, sourcePath, output.extension),
             option: result.option
         }))
     )
 
     pywebview?.api.parse_task_new(tasks)
+}
+
+function joinOutputPath(directory: string, sourcePath: string, extension: string): string {
+    const sourceName = sourcePath.split(/[\\/]/).pop() ?? sourcePath
+    const lastDot = sourceName.lastIndexOf('.')
+    const baseName = lastDot > 0 ? sourceName.slice(0, lastDot) : sourceName
+    const separator = directory.includes('\\') ? '\\' : '/'
+    return `${directory.replace(/[\\/]+$/, '')}${separator}${baseName}.${extension}`
 }
 
 export function getPathFileType(inputPath: string): string{

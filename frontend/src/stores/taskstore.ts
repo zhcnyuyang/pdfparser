@@ -33,6 +33,9 @@ export const useParseTaskStore = defineStore('task', {
                 this.taskDoing[index] = task
             }
         },
+        removeTaskWaiting(taskId: number):void {
+            this.taskWaiting = this.taskWaiting.filter(t => t.id !== taskId)
+        },
         addTask(task:Task):void {
             this.taskWaiting.push(task)
         },
@@ -45,10 +48,12 @@ export const useParseTaskStore = defineStore('task', {
                 this.taskWaiting[index] = task
             }
         },
-        removeTaskWaiting(taskId: number):void {
-            this.taskWaiting = this.taskWaiting.filter(t => t.id !== taskId)
+        addTaskDoing(task: Task):void {
+            this.removeTaskWaiting(task.id)
+            this.taskDoing.push(task)
         },
         addTaskDone(task: Task):void {
+            this.removeTaskDoing(task.id)
             this.taskDone.push(task)
         },
         addMoreThanOneTaskDone(tasks: Task[]):void {
