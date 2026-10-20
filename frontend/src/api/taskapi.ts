@@ -3,6 +3,7 @@ import { type Task, useParseTaskStore } from '../stores/taskstore.ts'
 import { useConfigStore } from '../stores/configstore.ts'
 import { createApp, h } from 'vue'
 import CreateParseTask, { type CreateParseTaskResult } from '../components/CreateParseTask.vue'
+import { getBridge } from './bridge'
 
 export type TaskFrontInput = {
     sourcefile: string
@@ -27,8 +28,8 @@ export function parseTaskNew(tasks: TaskFrontInput[]): void {
     });
 }
 
-export function parseTaskModify(task: ApiParseTask): void {
-    pywebview?.api.parse_task_modify(task).then(() => {
+export function parseTaskModify(task: ApiParseTask): Promise<void> {
+    return getBridge().parse_task_modify({ ...task, targfile: task.targetfile }).then(() => {
         const taskStore:any = useParseTaskStore();
         taskStore.adjustTaskWaiting({
             id: task.id,
@@ -42,8 +43,8 @@ export function parseTaskModify(task: ApiParseTask): void {
 }
 
 //parseTaskDelete
-export function parseTaskDelete(id: number): void {
-    pywebview?.api.parse_task_delete(id).then(() => {
+export function parseTaskDelete(id: number): Promise<void> {
+    return getBridge().parse_task_delete(id).then(() => {
         const taskStore:any = useParseTaskStore();
         taskStore.removeTaskWaiting(id);
     });
@@ -56,13 +57,13 @@ export function currrentParseTask(): void {
             taskStore.adjustTaskDoing({
                 id: task.id,
                 sourcePath: task.sourcefile,
-                targetPath: task.targetfile,
+                targetPath: task.targetfile ?? task.targfile ?? '',
                 finished: false,
-                progress: 0,
+                progress: task.curprogress ?? 0,
                 option: task.option
             });
         } else {
-            taskStore.removeTaskDoing();
+            taskStore.clearTaskDoing();
         }
     });
 }
@@ -75,7 +76,7 @@ export function parseTaskList(): void {
             taskStore.addTask({
                 id: task.id,
                 sourcePath: task.sourcefile,
-                targetPath: task.targetfile,
+                targetPath: task.targetfile ?? task.targfile ?? '',
                 finished: false,
                 progress: 0,
                 option: task.option
@@ -91,43 +92,45 @@ export function parseFinishList(): void {
         tasks.forEach((task: ApiParseFinishTask) => {
             taskStore.addTaskDone({
                 id: task.id,
-                sourcePath: '', // Source path is not provided in finish list
-                targetPath: task.targetfile,
+                sourcePath: task.sourcefile ?? '',
+                targetPath: task.targetfile ?? task.targfile ?? '',
                 finished: true,
-                progress: 100,
+                progress: 1,
                 option: task.option
             });
         });
     });
 }
 
-export function parseFinishMore(id: number): void {
-    pywebview?.api.parse_finish_more(id).then((tasks: ApiParseFinishTask[]) => {
+export function parseFinishMore(id: number): Promise<number> {
+    return getBridge().parse_finish_more(id).then((tasks: ApiParseFinishTask[]) => {
         const taskStore:any = useParseTaskStore();
-        taskStore.insertTaskDoneAtBeginning(tasks.map((task: ApiParseFinishTask) => ({
+        taskStore.addMoreThanOneTaskDone(tasks.map((task: ApiParseFinishTask) => ({
             id: task.id,
-            sourcePath: '', // Source path is not provided in finish list
-            targetPath: task.targetfile,
+            sourcePath: task.sourcefile ?? '',
+            targetPath: task.targetfile ?? task.targfile ?? '',
             finished: true,
-            progress: 100,
+            progress: 1,
             option: task.option
         })));
+        return tasks.length
     });
 }
 
-export function parseTaskMore(id: number): void {
-    pywebview?.api.parse_task_more(id).then((tasks: ApiParseTask[]) => {
+export function parseTaskMore(id: number): Promise<number> {
+    return getBridge().parse_task_more(id).then((tasks: ApiParseTask[]) => {
         const taskStore:any = useParseTaskStore();
         tasks.forEach((task: ApiParseTask) => {
             taskStore.addTask({
                 id: task.id,
                 sourcePath: task.sourcefile,
-                targetPath: task.targetfile,
+                targetPath: task.targetfile ?? task.targfile ?? '',
                 finished: false,
                 progress: 0,
                 option: task.option
             });
         });
+        return tasks.length
     });
 }
 

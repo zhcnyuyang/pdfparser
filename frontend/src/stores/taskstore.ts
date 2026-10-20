@@ -31,16 +31,18 @@ export const useParseTaskStore = defineStore('task', {
             const index = this.taskDoing.findIndex(t => t.id === task.id)
             if (index !== -1) {
                 this.taskDoing[index] = task
+            } else {
+                this.addTaskDoing(task)
             }
         },
         removeTaskWaiting(taskId: number):void {
             this.taskWaiting = this.taskWaiting.filter(t => t.id !== taskId)
         },
         addTask(task:Task):void {
-            this.taskWaiting.push(task)
+            if (!this.taskWaiting.some(item => item.id === task.id)) this.taskWaiting.push(task)
         },
         addMoreThanOneTask(tasks: Task[]):void {
-            this.taskWaiting.push(...tasks)
+            tasks.forEach(task => this.addTask(task))
         },
         adjustTaskWaiting(task: Task):void {
             const index = this.taskWaiting.findIndex(t => t.id === task.id)
@@ -50,14 +52,18 @@ export const useParseTaskStore = defineStore('task', {
         },
         addTaskDoing(task: Task):void {
             this.removeTaskWaiting(task.id)
+            this.removeTaskDoing(task.id)
             this.taskDoing.push(task)
         },
         addTaskDone(task: Task):void {
             this.removeTaskDoing(task.id)
-            this.taskDone.push(task)
+            if (!this.taskDone.some(item => item.id === task.id)) {
+                this.taskDone.push(task)
+                this.taskDone.sort((left, right) => right.id - left.id)
+            }
         },
         addMoreThanOneTaskDone(tasks: Task[]):void {
-            this.taskDone.push(...tasks)
+            tasks.forEach(task => this.addTaskDone(task))
         },
         insertTaskDoneAtBeginning(tasks: Task[]):void {
             this.taskDone.unshift(...tasks)

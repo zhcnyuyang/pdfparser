@@ -8,7 +8,7 @@ export function onTaskUpdate(data: string):void {
         const task: Task = {
             id: jsonObject.Content.ParseTaskId,
             sourcePath: jsonObject.Content.ParseTaskSourceFile,
-            targetPath: jsonObject.Content.ParseTaskTargetFile,
+            targetPath: jsonObject.Content.ParseTaskTargFile ?? jsonObject.Content.ParseTaskTargetFile,
             finished: false,
             progress: 0,
             option: jsonObject.Content.ParseTaskOption || 'standard'
@@ -19,33 +19,34 @@ export function onTaskUpdate(data: string):void {
     else if (jsonObject.OutType === 'ParseTaskFinish')
     {
         const taskStore = useParseTaskStore()
-        taskStore.addTaskDone(jsonObject.Content.ParseTaskId)
+        const task = taskStore.taskDoing.find(item => item.id === jsonObject.Content.ParseTaskId)
+        if (task) taskStore.addTaskDone({ ...task, finished: true, progress: 1 })
+        taskStore.setNewDone(true)
     }
     else if (jsonObject.OutType === 'ParseTaskProgress')
     {
         const taskStore = useParseTaskStore()
-        const task: Task = {
-            id: jsonObject.Content.ParseTaskId,
-            sourcePath: jsonObject.Content.ParseTaskSourceFile,
-            targetPath: jsonObject.Content.ParseTaskTargetFile,
-            finished: false,
-            progress: jsonObject.Content.ParseTaskProgress || 0,
-            option: jsonObject.Content.ParseTaskOption || 'standard'
-        }
-        taskStore.adjustTaskDoing(task)
+        const task = taskStore.taskDoing.find(item => item.id === jsonObject.Content.ParseTaskId)
+        if (task) taskStore.adjustTaskDoing({
+            ...task,
+            progress: jsonObject.Content.Progress ?? jsonObject.Content.ParseTaskProgress ?? 0
+        })
     }
     else if (jsonObject.OutType === 'TaskUpdate')
     {
         const taskStore = useParseTaskStore()
-        const task: Task = {
-            id: jsonObject.Content.ParseTaskId,
-            sourcePath: jsonObject.Content.ParseTaskSourceFile,
-            targetPath: jsonObject.Content.ParseTaskTargetFile,
-            finished: false,
-            progress: jsonObject.Content.ParseTaskProgress || 0,
-            option: jsonObject.Content.ParseTaskOption || 'standard'
+        const changes = Array.isArray(jsonObject.Content) ? jsonObject.Content : [jsonObject.Content]
+        for (const change of changes) {
+            if (change.ParseTaskChangeType === 'delete') taskStore.removeTaskWaiting(change.ParseTaskId)
+            else taskStore.adjustTaskWaiting({
+                id: change.ParseTaskId,
+                sourcePath: change.ParseTaskSourceFile,
+                targetPath: change.ParseTaskTargFile ?? change.ParseTaskTargetFile,
+                finished: false,
+                progress: 0,
+                option: change.ParseTaskOption || 'standard'
+            })
         }
-        taskStore.adjustTaskWaiting(task)
     }
     else if (jsonObject.OutType === 'ParseTaskCreated')
     {

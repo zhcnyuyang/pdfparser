@@ -2,12 +2,16 @@ export interface ApiParseTask {
     id: number
     sourcefile: string
     targetfile: string
+    targfile?: string
+    curprogress?: number
     option: string
 }
 
 export interface ApiParseFinishTask {
     id: number
+    sourcefile?: string
     targetfile: string
+    targfile?: string
     option: string
     finishtime: string
 }

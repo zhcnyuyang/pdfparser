@@ -91,6 +91,18 @@ class CleanTests(unittest.TestCase):
         cleanthread.clean_tasks_before(0)
         self.assertEqual(self.messages()[-1]["Content"]["Progress"], 1.0)
 
+    def test_regular_cleanup_uses_nonnegative_setting(self):
+        with patch.object(cleanthread, "commit_clean_task") as commit:
+            for clean_day, expected in [(7, {"daysbefore": 7}), (0, {"daysbefore": 0}), (-1, None), (None, None)]:
+                with self.subTest(clean_day=clean_day):
+                    self.api._execute("UPDATE settings SET auto_clean_day = ?", (clean_day,))
+                    commit.reset_mock()
+                    cleanthread.regular_clean()
+                    if expected is None:
+                        commit.assert_not_called()
+                    else:
+                        commit.assert_called_once_with(expected)
+
     def test_failed_file_deletion_preserves_records(self):
         self.add_task()
         with patch.object(Path, "unlink", side_effect=PermissionError("locked")), self.assertLogs(cleanthread.logger):

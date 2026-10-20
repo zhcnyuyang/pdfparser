@@ -109,18 +109,17 @@ def regular_clean() -> None:
     if not parse_utilities.DATABASE_FILE.exists():
         return
     connection = sqlite3.connect(parse_utilities.DATABASE_FILE)
-    connection = sqlite3.connect(DATABASE_FILE)
     try:
         row = connection.execute(
-            "SELECT sauto_clean_day FROM settings ORDER BY id DESC LIMIT 1"
+            "SELECT auto_clean_day FROM settings ORDER BY id DESC LIMIT 1"
         ).fetchone()
     finally:
         connection.close()
     if row is None:
         return
-    clean_day=row;
-    if not clean_day<0:
-        commit_clean_task({"daysbefore":clean_day})
+    clean_day = row[0]
+    if type(clean_day) is int and clean_day >= 0:
+        commit_clean_task({"daysbefore": clean_day})
 
 def wait_until_idle():
     with _condition:

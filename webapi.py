@@ -83,6 +83,52 @@ class WebApi:
         return [str(Path(path).resolve()) for path in selected or ()]
 
     def get_directory_browser_state(self) -> dict:
+        return self._directory_browser_state()
+
+    def select_directory(self, path: str = "") -> str | None:
+        import webview
+
+        if self._window is None:
+            raise RuntimeError("Window is not initialized")
+        selected = self._window.create_file_dialog(
+            webview.FileDialog.FOLDER, directory=path,
+        )
+        return str(Path(selected[0]).resolve()) if selected else None
+
+    def select_target_file(self, path: str) -> str | None:
+        import webview
+
+        if self._window is None:
+            raise RuntimeError("Window is not initialized")
+        target = Path(path)
+        selected = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(target.parent),
+            save_filename=target.name,
+            file_types=("Markdown (*.md)", "EPUB (*.epub)"),
+        )
+        if not selected:
+            return None
+        result = Path(selected[0])
+        if result.suffix.lower() not in (".md", ".epub"):
+            raise ValueError("请选择 .md 或 .epub 格式的目标文件。")
+        return str(result.resolve())
+
+    def open_target_directory(self, path: str) -> None:
+        import subprocess
+
+        target = Path(path)
+        if not target.is_absolute() or not target.parent.is_dir():
+            raise ValueError("目标目录不存在或无法访问。")
+        directory = str(target.parent.resolve())
+        if sys.platform == "win32":
+            os.startfile(directory)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", directory])
+        else:
+            subprocess.Popen(["xdg-open", directory])
+
+    def _directory_browser_state(self) -> dict:
         if sys.platform == "win32":
             import ctypes
             mask = ctypes.windll.kernel32.GetLogicalDrives()
@@ -207,13 +253,13 @@ class WebApi:
 
     def parse_finish_list(self) -> list[dict]:
         return self._execute(
-            "SELECT id, targfile, option, finishtime FROM generatetasks "
+            "SELECT id, sourcefile, targfile, option, finishtime FROM generatetasks "
             "WHERE status = 'finish' ORDER BY id DESC LIMIT 50"
         )
 
     def parse_finish_more(self, task_id: int) -> list[dict]:
         return self._execute(
-            "SELECT id, targfile, option, finishtime FROM generatetasks "
+            "SELECT id, sourcefile, targfile, option, finishtime FROM generatetasks "
             "WHERE status = 'finish' AND id < ? ORDER BY id DESC LIMIT 20",
             (task_id,),
         )

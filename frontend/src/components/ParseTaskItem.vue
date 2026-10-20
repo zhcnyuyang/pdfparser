@@ -1,46 +1,88 @@
-<script lang="ts">
-import {computed, defineComponent} from 'vue'
-import {type Task, useParseTaskStore} from "../stores/taskstore.ts"
-import { getPathFileType } from "../api/taskapi.ts"
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useParseTaskStore } from '../stores/taskstore'
+import { parseTaskDelete, parseTaskModify } from '../api/taskapi'
+import { getBridge } from '../api/bridge'
+import ParseTaskInfo from './ParseTaskInfo.vue'
+import pdfIcon from '../assets/pdf.svg'
+import mdIcon from '../assets/md.svg'
+import epubIcon from '../assets/epub.svg'
+import fileIcon from '../assets/file.svg'
 
-export default defineComponent({
-  name: "ParseTaskItem",
-  methods: {getPathFileType},
-  props:{
-    ParseTaskStatus: String,
-    ParseTaskId: {
-      type: Number,
-      required: true
-    }
-  },
-  setup (props) {
-    const parseTaskStore = useParseTaskStore()
-    const myTask = computed<Task | undefined>(() => {
-      if (props.ParseTaskStatus === "Doing" && props.ParseTaskId !== undefined) {
-        return parseTaskStore.getTaskDoingOfId(props.ParseTaskId)
-      }
-      else if (props.ParseTaskStatus === "Done" && props.ParseTaskId !== undefined) {
-        return parseTaskStore.getTaskDoneOfId(props.ParseTaskId)
-      }
-      else if (props.ParseTaskStatus === "Waiting" && props.ParseTaskId !== undefined) {
-        return parseTaskStore.getTaskWaitingOfId(props.ParseTaskId)
-      }
-      return undefined
-    })
-    const taskStatus=props.ParseTaskStatus
-    const taskId=props.ParseTaskId
-
-    return { parseTaskStore, myTask, taskStatus, taskId }
-  }
+const props = defineProps<{ ParseTaskStatus: string; ParseTaskId: number }>()
+const store = useParseTaskStore()
+const status = computed(() => props.ParseTaskStatus.toLowerCase())
+const task = computed(() => {
+  const tasks = status.value === 'waiting' ? store.taskWaiting : status.value === 'doing' ? store.taskDoing : store.taskDone
+  return tasks.find(item => item.id === props.ParseTaskId)
 })
+const path = computed(() => (status.value === 'waiting' ? task.value?.sourcePath : task.value?.targetPath) ?? '')
+const filename = computed(() => path.value.split(/[\\/]/).pop())
+const icon = computed(() => status.value === 'waiting' ? pdfIcon : /\.md$/i.test(path.value) ? mdIcon : /\.epub$/i.test(path.value) ? epubIcon : fileIcon)
+const progress = computed(() => Math.round(Math.min(1, Math.max(0, task.value?.progress ?? 0)) * 100))
+const showInfo = ref(false)
+const busy = ref(false)
+const error = ref('')
+
+async function run(action: () => Promise<void>) {
+  busy.value = true
+  error.value = ''
+  try { await action() } catch (cause) { error.value = String(cause) }
+  finally { busy.value = false }
+}
+
+function changeOption(option: string) {
+  const current = task.value
+  if (!current || busy.value) return
+  void run(() => parseTaskModify({ id: current.id, sourcefile: current.sourcePath, targetfile: current.targetPath, option }))
+}
+
+function openDirectory() {
+  if (task.value) return getBridge().open_target_directory(task.value.targetPath)
+  return Promise.resolve()
+}
 </script>
 
 <template>
-  <div class="normalcard container-fluid taskcard rounded-0 shadow-sm border">
-
+  <div v-if="task" class="normalcard container-fluid taskcard rounded-0 shadow-sm border">
+    <div class="d-flex align-items-center gap-3 p-2">
+      <img :src="icon" alt="" width="42" height="48" />
+      <div class="task-main flex-grow-1">
+        <div class="text-truncate" :title="path">{{ filename }}</div>
+        <div class="small text-secondary d-flex flex-wrap gap-2 align-items-center mt-1">
+          <span>解析选项：</span>
+          <template v-if="status === 'waiting'">
+            <label v-for="value in ['standard', 'advanced']" :key="value" class="form-check mb-0">
+              <input class="form-check-input square-radio" type="radio" :name="'option-' + task.id" :value="value" :checked="task.option === value" :disabled="busy" @change="changeOption(value)" />
+              <span>{{ value === 'standard' ? 'Standard' : 'Advanced' }}</span>
+            </label>
+          </template>
+          <span v-else>{{ task.option === 'advanced' ? 'Advanced' : 'Standard' }}</span>
+        </div>
+        <div v-if="status === 'doing'" class="d-flex align-items-center gap-2 mt-2">
+          <div class="progress flex-grow-1" role="progressbar" aria-label="解析进度" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" :style="{ width: progress + '%' }"></div>
+          </div>
+          <span class="small">{{ progress }}%</span>
+        </div>
+      </div>
+      <div class="d-flex gap-2 flex-shrink-0">
+        <button class="btn btn-primary action" :title="status === 'waiting' ? '编辑任务' : '任务属性'" :aria-label="status === 'waiting' ? '编辑任务' : '任务属性'" :disabled="busy" @click="showInfo = true"><i :class="status === 'waiting' ? 'bi bi-pencil-square' : 'bi bi-info-circle'"></i></button>
+        <button v-if="status === 'waiting'" class="btn btn-danger action" title="删除任务" aria-label="删除任务" :disabled="busy" @click="run(() => parseTaskDelete(ParseTaskId))"><i class="bi bi-trash"></i></button>
+        <button v-if="status === 'done'" class="btn btn-warning text-white action" title="打开目录" aria-label="打开目录" :disabled="busy" @click="run(openDirectory)"><i class="bi bi-folder2-open"></i></button>
+      </div>
+    </div>
+    <div v-if="error" class="alert alert-danger small" role="alert">{{ error }}</div>
+    <ParseTaskInfo v-if="showInfo" :task="task" :status="status" @close="showInfo = false" />
   </div>
 </template>
 
 <style scoped>
 @import "../styles/commonstyle.sass";
+.task-main { min-width: 0; }
+.action { width: 38px; height: 38px; padding: 0; }
+.square-radio { border-radius: 0.2em; }
+.square-radio:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='white' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m4 8 3 3 5-6'/%3E%3C/svg%3E");
+}
 </style>

@@ -5,7 +5,7 @@ import 'bootstrap-icons/font/bootstrap-icons.css'
 import './style.css'
 import App from './App.vue'
 import router from './router'
-import * as taskListener from './api/taskListener.ts'
+import * as taskListener from './api/tasklistener.ts'
 import * as configListener from './api/configListener.ts'
 
 import {taskPreload} from "./preloads/indexPreload.ts";
