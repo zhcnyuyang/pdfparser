@@ -15,22 +15,15 @@ const router = createRouter({
       children: [
         {
           path: '',
+          alias: '/home',
           name: 'home',
           component: Homepage,
         },
         {
-          path: 'home',
-          name: 'home-alias',
-          component: Homepage,
-        },
-        {
-          path: 'parsediong',
+          path: 'parsedoing',
+          alias: '/parsediong',
           name: 'parse-doing',
           component: ParseDoing,
-        },
-        {
-          path: 'parsedoing',
-          redirect: '/parsediong',
         },
         {
           path: 'parsedone',

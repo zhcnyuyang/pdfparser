@@ -76,6 +76,20 @@ def _queue_out_loop(web_api, queue_out, loaded, closed):
             logger.exception("Failed to forward queueOut message to frontend")
 
 
+def _bind_file_drop(window):
+    from webview.dom import DOMEventHandler
+
+    def on_drop(event):
+        files = event.get("dataTransfer", {}).get("files", [])
+        paths = [file["pywebviewFullPath"] for file in files if file.get("pywebviewFullPath")]
+        window.evaluate_js(
+            "window.dispatchEvent(new CustomEvent('pdfparser-files-dropped', "
+            f"{{detail: {json.dumps(paths)}}}));"
+        )
+
+    window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True)
+
+
 def generate_window(commands=None):
     if not INDEX_FILE.is_file():
         raise FileNotFoundError(f"Frontend page not found: {INDEX_FILE}")
@@ -89,6 +103,7 @@ def generate_window(commands=None):
         height=800,
     )
     web_api._set_window(window)
+    window.events.loaded += lambda: _bind_file_drop(window)
 
     closed = Event()
     window.events.closed += closed.set

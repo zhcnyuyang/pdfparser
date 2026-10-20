@@ -178,7 +178,9 @@ export async function createTask(inputFilePaths: string[]): Promise<void> {
         }))
     )
 
-    pywebview?.api.parse_task_new(tasks)
+    await getBridge().parse_task_new(tasks)
+    const { default: router } = await import('../router')
+    await router.push('/parsedoing')
 }
 
 function joinOutputPath(directory: string, sourcePath: string, extension: string): string {

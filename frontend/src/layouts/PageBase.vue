@@ -36,7 +36,12 @@ onUnmounted(() => {
         <splitter class="my-2" />
 
         <div class="small text-center text-white-50 mt-4 mb-1">通用</div>
-        <RouterLink class="nav-link sidebar-link" to="/home">
+        <RouterLink
+          class="nav-link sidebar-link"
+          to="/home"
+          active-class=""
+          :class="{ 'router-link-active': $route.name === 'home' }"
+        >
           <i class="bi bi-house-door-fill" aria-hidden="true"></i>
           <span>首页</span>
         </RouterLink>
@@ -52,13 +57,14 @@ onUnmounted(() => {
         <splitter class="my-2" />
 
         <div class="small text-center text-white-50 mt-3 mb-1">文档解析</div>
-        <RouterLink class="nav-link sidebar-link" to="/parsediong">
+        <RouterLink class="nav-link sidebar-link" to="/parsedoing">
           <i class="bi bi-file-earmark-arrow-up-fill" aria-hidden="true"></i>
           <span>进行中（文档解析）<b v-if="parseTaskStore.getTaskUndoneCount > 0">({{ parseTaskStore.getTaskUndoneCount }})</b> </span>
         </RouterLink>
         <RouterLink class="nav-link sidebar-link" to="/parsedone">
           <i class="bi bi-file-earmark-check-fill" aria-hidden="true"></i>
           <span>已完成（文档解析）</span>
+          <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
         </RouterLink>
 
         <splitter class="my-2" />
@@ -71,7 +77,6 @@ onUnmounted(() => {
         <span class="nav-link sidebar-link disabled" aria-disabled="true">
           <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i>
           <span>已完成（文档翻译）</span>
-          <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
         </span>
 
         <!--关闭按钮，居于左侧导航最底部，高度略高，宽度与链接一致，红底白字，请运行代码提示修改为居于左侧栏最底部-->
