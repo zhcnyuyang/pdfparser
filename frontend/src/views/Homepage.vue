@@ -1,82 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
 import CleanProgressBar from '../components/CleanProgressBar.vue'
 import SectionTitle from '../components/SectionTitle.vue'
 import { useConfigStore } from '../stores/configstore'
-import { createTask } from '../api/taskapi'
-import { filterSupportedFiles } from '../api/ApiFormat'
-
-type LocalFile = File & { path?: string; pywebviewFullPath?: string }
+import { useTaskDrop } from '../composables/useTaskDrop'
 
 const configStore = useConfigStore()
-const busy = ref(false)
-const dragDepth = ref(0)
-const error = ref('')
-const waitingForPaths = ref(false)
-let dropTimeout: number | undefined
-
-async function addTask(paths: string[] = []) {
-  if (busy.value || waitingForPaths.value) return
-  busy.value = true
-  error.value = ''
-  try { await createTask(paths) }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
-  finally { busy.value = false }
-}
-
-function dragEnter(event: DragEvent) {
-  if (event.dataTransfer?.types.includes('Files')) dragDepth.value++
-}
-
-function dragOver(event: DragEvent) {
-  if (event.dataTransfer) event.dataTransfer.dropEffect = busy.value || waitingForPaths.value ? 'none' : 'copy'
-}
-
-function dropFiles(event: DragEvent) {
-  dragDepth.value = 0
-  if (busy.value || waitingForPaths.value) return
-  error.value = ''
-  const files = Array.from(event.dataTransfer?.files ?? []) as LocalFile[]
-  if (!files.length) return
-  const supported = files.filter(file => filterSupportedFiles([file.name]).length > 0)
-  if (!supported.length) {
-    error.value = '请拖入 PDF 文件。'
-    return
-  }
-  const paths = supported.map(file => file.pywebviewFullPath || file.path || '')
-  if (paths.every(path => /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(path))) {
-    void addTask(paths)
-    return
-  }
-  if (!window.pywebview?.api) {
-    error.value = '请在 PDF Parser 桌面程序中拖入文件，以获取完整路径。'
-    return
-  }
-  waitingForPaths.value = true
-  dropTimeout = window.setTimeout(() => {
-    waitingForPaths.value = false
-    error.value = '无法读取拖入文件的完整路径，请重试或点击“添加任务”选择文件。'
-  }, 5000)
-}
-
-function receivePaths(event: Event) {
-  if (!waitingForPaths.value) return
-  window.clearTimeout(dropTimeout)
-  waitingForPaths.value = false
-  const detail: unknown = (event as CustomEvent).detail
-  const paths = Array.isArray(detail) ? filterSupportedFiles(detail.filter((path): path is string => typeof path === 'string')) : []
-  if (!paths.length) {
-    error.value = '无法读取拖入文件的完整路径，请重新选择文件。'
-    return
-  }
-  void addTask(paths)
-}
-
-onMounted(() => window.addEventListener('pdfparser-files-dropped', receivePaths))
-onUnmounted(() => {
-  window.removeEventListener('pdfparser-files-dropped', receivePaths)
-  window.clearTimeout(dropTimeout)
-})
+const { busy, dragDepth, error, waitingForPaths, addTask, dragEnter, dragOver, dragLeave, dropFiles } = useTaskDrop()
 </script>
 
 <template>
@@ -94,7 +23,7 @@ onUnmounted(() => {
       @click="addTask()"
       @dragenter.prevent="dragEnter"
       @dragover.prevent="dragOver"
-      @dragleave.prevent="dragDepth = Math.max(0, dragDepth - 1)"
+      @dragleave.prevent="dragLeave"
       @drop.prevent="dropFiles"
     >
       <i class="bi bi-plus-lg add-task-icon" aria-hidden="true"></i>

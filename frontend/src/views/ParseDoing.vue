@@ -8,6 +8,7 @@ import { parseTaskMore } from '../api/taskapi'
 
 import { useParseTaskStore} from "../stores/taskstore.ts";
 import { useConfigStore } from '../stores/configstore'
+import { useTaskDrop } from '../composables/useTaskDrop'
 
 export default defineComponent({
   name: "ParseDoing",
@@ -20,14 +21,28 @@ export default defineComponent({
   setup() {
     const configStore = useConfigStore()
     const parseTaskStore = useParseTaskStore()
+    const taskDrop = useTaskDrop()
 
-    return { configStore, parseTaskStore, parseTaskMore }
+    return { configStore, parseTaskStore, parseTaskMore, ...taskDrop }
   }
 })
 </script>
 
 <template>
-<div class="container-fluid" id="maincontent">
+<div
+  class="container-fluid"
+  id="maincontent"
+  :class="{ 'task-drop-active': dragDepth > 0 }"
+  :aria-busy="busy || waitingForPaths"
+  @dragenter.prevent="dragEnter"
+  @dragover.prevent="dragOver"
+  @dragleave.prevent="dragLeave"
+  @drop.prevent="dropFiles"
+>
+  <div class="small text-secondary mb-2" role="status">
+    {{ waitingForPaths ? '正在读取文件路径…' : dragDepth > 0 ? '松开鼠标以添加解析任务' : '可将 PDF 文件拖放到此页面添加任务。' }}
+  </div>
+  <div v-if="error" class="alert alert-danger w-100" role="alert">{{ error }}</div>
   <SectionTitle text="正在解析" color="red"/>
   <div v-for="taskItem in parseTaskStore.getTaskDoing" :key="taskItem.id" class="w-100">
     <ParseTaskItem :ParseTaskId="taskItem.id" ParseTaskStatus="doing" />
@@ -51,4 +66,8 @@ export default defineComponent({
 
 <style scoped>
 @import "../styles/commonstyle.sass";
+
+#maincontent.task-drop-active {
+  box-shadow: inset 0 0 0 2px var(--bs-primary);
+}
 </style>
