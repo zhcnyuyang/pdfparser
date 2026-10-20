@@ -51,7 +51,7 @@ function safeUrl(value: string): string | undefined {
 function renderNode(node: Root | RootContent): VNodeChild {
   const children = 'children' in node ? node.children.map(child => renderNode(child as RootContent)) : []
   switch (node.type) {
-    case 'root': return h('div', children)
+    case 'root': return h('div', { class: 'markdown-content' }, children)
     case 'text': return node.value
     case 'paragraph': return h('p', { class: 'mb-3' }, children)
     case 'heading': return h('h' + node.depth, { class: 'mt-4 mb-3' }, children)
@@ -93,7 +93,7 @@ const MarkdownBody = defineComponent({ setup: () => () => renderNode(tree.value)
 </script>
 
 <template>
-  <div class="markdown-body">
+  <div class="markdown-body p-4">
     <div v-if="loading" role="status"><span class="spinner-border spinner-border-sm me-2"></span>正在加载文档…</div>
     <div v-else-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
     <MarkdownBody v-else />
@@ -102,4 +102,6 @@ const MarkdownBody = defineComponent({ setup: () => () => renderNode(tree.value)
 
 <style scoped>
 .markdown-body { overflow-wrap: anywhere; }
+.markdown-body :deep(.markdown-content > :first-child) { margin-top: 0 !important; }
+.markdown-body :deep(.markdown-content > :last-child) { margin-bottom: 0 !important; }
 </style>

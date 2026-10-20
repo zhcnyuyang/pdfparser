@@ -174,6 +174,7 @@ splitter {
 }
 
 #mainframe{
+  position: relative;
   background-color: lightgrey;
   height: 100vh;
   overflow-x: hidden;
