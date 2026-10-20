@@ -134,6 +134,28 @@ MinerU路径
 
 ##### 恢复默认
 
-将编辑过
+将编辑过未提交的设置恢复成默认值。点击后将会同步src/stores/configStore.ts并返回未编辑状态。
+
+#### 同步
+
+当configstore的config更新的时候无论是已编辑状态还是未编辑状态，均同步设置各个选项的内容。如果同步之前是已编辑状态，就重置回未编辑状态。
 
 ### 7.2 临时文件清理
+
+这个部分监听src/stores/configStore.ts里的cleanStatus。包括以下部分
+
+#### 清理按钮
+
+这个按钮蓝底白字，写有“开始清理”。当cleanStatus的cleaning为false的时候可用。否则为不可用状态，变成灰底白字，并在旁边附有转圈动画图标，配文“清理中”。按钮事件是执行src/api/configapi.ts的doclean函数，参数由下方的单选按钮组设置。
+
+#### 单选按钮组
+
+这是用来指定清理任务清理多长时间之前内容的。在cleanStatus的cleaning为false的时候显示，否则隐藏。分成两个选项：
+
+**清理全部：**doclean函数参数设为0。
+
+**清理以下天数之前的缓存：**默认选项，是一个文本框，默认填写auto_clean_day的值。如果选中这个，点击清理按钮时，doclean参数将会设置为文本框中的值。
+
+#### 进度条组件
+
+在下方放置一个src/components/CleanProgressBar.vue。在cleanStatus的cleaning为true的时候显示。
