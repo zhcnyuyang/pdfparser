@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { filterSupportedFiles, newTaskFormatSupport } from '../api/ApiFormat.ts'
+import { getBridge } from '../api/bridge'
 
 type LocalFile = File & {
   path?: string
@@ -27,7 +28,6 @@ const emit = defineEmits<{
 }>()
 
 const dialog = ref<HTMLDialogElement>()
-const directoryDialog = ref<HTMLDialogElement>()
 const files = ref<string[]>([])
 const option = ref(props.defaultOption === 'advanced' ? 'advanced' : 'standard')
 const epubEnabled = ref(false)
@@ -35,11 +35,6 @@ const markdownEnabled = ref(false)
 const epubDirectory = ref('')
 const markdownDirectory = ref('')
 const dragging = ref(false)
-const directoryTarget = ref<'epub' | 'md'>('epub')
-const directory = ref<{ path: string; parent: string; folders: { name: string; path: string }[] }>()
-const directoryPath = ref('')
-const directoryHome = ref('')
-const directoryDrives = ref<{ path: string; free: number; total: number }[]>([])
 const directoryLoading = ref(false)
 const directoryError = ref('')
 
@@ -50,6 +45,7 @@ const assetIcons = import.meta.glob('../assets/*.svg', {
 }) as Record<string, string>
 
 const canConfirm = computed(() => {
+  if (directoryLoading.value) return false
   if (!files.value.length || (!epubEnabled.value && !markdownEnabled.value)) return false
   if (epubEnabled.value && !epubDirectory.value.trim()) return false
   return !markdownEnabled.value || Boolean(markdownDirectory.value.trim())
@@ -87,43 +83,21 @@ async function chooseFiles() {
 }
 
 async function browseDirectory(target: 'epub' | 'md') {
-  directoryTarget.value = target
-  directoryError.value = ''
-  directory.value = undefined
-  directoryDialog.value?.showModal()
-  try {
-    const state = await pywebview?.api.get_directory_browser_state()
-    if (!state) throw new Error('目录浏览接口不可用。')
-    directoryHome.value = state.home
-    directoryDrives.value = state.drives
-    const current = target === 'epub' ? epubDirectory.value.trim() : markdownDirectory.value.trim()
-    await navigateDirectory(current || state.home)
-  } catch (cause) {
-    directoryError.value = cause instanceof Error ? cause.message : String(cause)
-  }
-}
-
-async function navigateDirectory(path: string) {
   if (directoryLoading.value) return
   directoryLoading.value = true
   directoryError.value = ''
   try {
-    const result = await pywebview?.api.list_directory(path)
-    if (!result) throw new Error('无法读取目录。')
-    directory.value = result
-    directoryPath.value = result.path
+    const current = target === 'epub' ? epubDirectory.value.trim() : markdownDirectory.value.trim()
+    const selected = await getBridge().select_directory(current)
+    if (selected) {
+      if (target === 'epub') epubDirectory.value = selected
+      else markdownDirectory.value = selected
+    }
   } catch (cause) {
     directoryError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
     directoryLoading.value = false
   }
-}
-
-function selectDirectory() {
-  if (!directory.value || directoryLoading.value) return
-  if (directoryTarget.value === 'epub') epubDirectory.value = directory.value.path
-  else markdownDirectory.value = directory.value.path
-  directoryDialog.value?.close()
 }
 
 function addDroppedFiles(event: DragEvent) {
@@ -232,7 +206,7 @@ onMounted(async () => {
                 :disabled="!epubEnabled"
                 :required="epubEnabled"
               />
-              <button class="btn btn-outline-secondary" type="button" :disabled="!epubEnabled" @click="browseDirectory('epub')">浏览</button>
+              <button class="btn btn-outline-secondary" type="button" :disabled="!epubEnabled || directoryLoading" @click="browseDirectory('epub')">浏览</button>
             </div>
           </div>
           <div class="output-row mt-2">
@@ -250,9 +224,10 @@ onMounted(async () => {
                 :disabled="!markdownEnabled"
                 :required="markdownEnabled"
               />
-              <button class="btn btn-outline-secondary" type="button" :disabled="!markdownEnabled" @click="browseDirectory('md')">浏览</button>
+              <button class="btn btn-outline-secondary" type="button" :disabled="!markdownEnabled || directoryLoading" @click="browseDirectory('md')">浏览</button>
             </div>
           </div>
+          <div v-if="directoryError" class="alert alert-danger small mt-2 mb-0" role="alert">{{ directoryError }}</div>
         </fieldset>
       </div>
 
@@ -263,47 +238,6 @@ onMounted(async () => {
     </form>
   </dialog>
 
-  <dialog ref="directoryDialog" class="directory-dialog" aria-labelledby="directory-dialog-title" @cancel.self.prevent="directoryDialog?.close()">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2 id="directory-dialog-title" class="modal-title fs-5">选择输出目录</h2>
-        <button class="btn-close" type="button" aria-label="关闭目录选择" @click="directoryDialog?.close()"></button>
-      </div>
-      <div class="modal-body">
-        <div class="d-flex flex-wrap gap-2 mb-3">
-          <button v-for="drive in directoryDrives" :key="drive.path" class="btn btn-outline-secondary" type="button" :disabled="directoryLoading || !drive.total" @click="navigateDirectory(drive.path)">
-            <i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ drive.path }}
-          </button>
-          <button class="btn btn-outline-secondary" type="button" :disabled="directoryLoading || !directoryHome" @click="navigateDirectory(directoryHome)">
-            <i class="bi bi-house me-1" aria-hidden="true"></i>主目录
-          </button>
-        </div>
-        <form class="input-group mb-3" @submit.prevent="navigateDirectory(directoryPath)">
-          <button class="btn btn-outline-secondary" type="button" title="上一级" :disabled="directoryLoading || !directory || directory.path === directory.parent" @click="directory && navigateDirectory(directory.parent)">
-            <i class="bi bi-arrow-up" aria-hidden="true"></i>
-          </button>
-          <input v-model="directoryPath" class="form-control" aria-label="当前目录" :disabled="directoryLoading" />
-          <button class="btn btn-outline-secondary" type="submit" title="打开目录" :disabled="directoryLoading || !directoryPath">
-            <i class="bi bi-arrow-right" aria-hidden="true"></i>
-          </button>
-        </form>
-        <div v-if="directoryError" class="alert alert-danger small" role="alert">{{ directoryError }}</div>
-        <div class="directory-list border rounded" :aria-busy="directoryLoading">
-          <div v-if="directoryLoading" class="p-3 text-secondary" role="status"><span class="spinner-border spinner-border-sm me-2"></span>正在读取目录...</div>
-          <template v-else-if="directory">
-            <button v-for="folder in directory.folders" :key="folder.path" type="button" class="directory-row btn text-start" @dblclick="navigateDirectory(folder.path)" @click="navigateDirectory(folder.path)">
-              <i class="bi bi-folder me-2 text-warning" aria-hidden="true"></i><span>{{ folder.name }}</span><i class="bi bi-chevron-right ms-auto text-secondary" aria-hidden="true"></i>
-            </button>
-            <div v-if="!directory.folders.length" class="p-3 text-secondary small">此目录下没有子文件夹</div>
-          </template>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" type="button" @click="directoryDialog?.close()">取消</button>
-        <button class="btn btn-primary" type="button" :disabled="!directory || directoryLoading" @click="selectDirectory">选定</button>
-      </div>
-    </div>
-  </dialog>
 </template>
 
 <style scoped>
@@ -318,36 +252,6 @@ onMounted(async () => {
 
 .create-task-dialog::backdrop {
   background: rgb(0 0 0 / 42%);
-}
-
-.directory-dialog {
-  width: min(680px, calc(100% - 32px));
-  max-height: calc(100dvh - 32px);
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  color: inherit;
-}
-
-.directory-dialog::backdrop {
-  background: rgb(0 0 0 / 28%);
-}
-
-.directory-list {
-  height: 260px;
-  overflow-y: auto;
-}
-
-.directory-row {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  border-radius: 0;
-}
-
-.directory-row:hover,
-.directory-row:focus-visible {
-  background: var(--bs-secondary-bg);
 }
 
 .modal-content {

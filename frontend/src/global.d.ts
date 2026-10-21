@@ -11,6 +11,7 @@ type PywebviewApi = {
   select_directory(path: string): Promise<string | null>
   select_target_file(path: string): Promise<string | null>
   open_target_directory(path: string): Promise<void>
+  open_target_file(path: string): Promise<void>
   select_source_files(): Promise<string[]>
   get_directory_browser_state(): Promise<{
     home: string

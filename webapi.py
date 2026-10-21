@@ -128,6 +128,20 @@ class WebApi:
         else:
             subprocess.Popen(["xdg-open", directory])
 
+    def open_target_file(self, path: str) -> None:
+        import subprocess
+
+        target = Path(path)
+        if not target.is_absolute() or not target.is_file():
+            raise ValueError("目标文件不存在或无法访问。")
+        filename = str(target.resolve())
+        if sys.platform == "win32":
+            os.startfile(filename)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", filename])
+        else:
+            subprocess.Popen(["xdg-open", filename])
+
     def _directory_browser_state(self) -> dict:
         if sys.platform == "win32":
             import ctypes

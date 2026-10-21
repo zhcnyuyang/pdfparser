@@ -43,6 +43,11 @@ function openDirectory() {
   return Promise.resolve()
 }
 
+function openFile() {
+  if (task.value) return getBridge().open_target_file(task.value.targetPath)
+  return Promise.resolve()
+}
+
 async function stopTask() {
   if (busy.value || stopping.value) return
   stopping.value = true
@@ -61,7 +66,8 @@ async function stopTask() {
     <div class="d-flex align-items-center gap-3 p-2">
       <img :src="icon" alt="" width="42" height="48" />
       <div class="task-main flex-grow-1">
-        <div class="text-truncate" :title="path">{{ filename }}</div>
+        <a v-if="status === 'done'" href="#" class="task-file-link text-truncate d-block" :title="path" :aria-disabled="busy" @click.prevent="!busy && run(openFile)">{{ filename }}</a>
+        <div v-else class="text-truncate" :title="path">{{ filename }}</div>
         <div class="small text-secondary d-flex flex-wrap gap-2 align-items-center mt-1">
           <span>解析选项：</span>
           <template v-if="status === 'waiting'">
@@ -94,6 +100,9 @@ async function stopTask() {
 <style scoped>
 @import "../styles/commonstyle.sass";
 .task-main { min-width: 0; }
+.task-file-link { color: inherit; text-decoration: none; }
+.task-file-link:hover,
+.task-file-link:focus-visible { color: var(--bs-primary); text-decoration: underline; }
 .action { width: 38px; height: 38px; padding: 0; }
 .square-radio { border-radius: 0.2em; }
 .square-radio:checked {

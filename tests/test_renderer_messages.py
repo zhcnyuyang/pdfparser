@@ -10,6 +10,7 @@ from threading import Event, current_thread, enumerate as enumerate_threads
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from webview import FileDialog
 from webview.event import Event as WebviewEvent
 
 import parse_utilities
@@ -29,6 +30,34 @@ def js_argument(script, callback="window.taskListener.onTaskUpdate"):
 class LoadEvent(Event):
     def __iadd__(self, callback):
         return self
+
+
+class FileActionsTests(unittest.TestCase):
+    def test_windows_opens_target_with_default_application(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        target = directory / "output file.epub"
+        target.write_bytes(b"epub")
+        with patch("webapi.sys.platform", "win32"), patch("webapi.os.startfile", create=True) as startfile:
+            WebApi().open_target_file(str(target))
+        startfile.assert_called_once_with(str(target.resolve()))
+
+    def test_missing_target_does_not_launch_application(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        with patch("webapi.os.startfile", create=True) as startfile:
+            with self.assertRaises(ValueError):
+                WebApi().open_target_file(str(directory / "missing.md"))
+        startfile.assert_not_called()
+
+    def test_native_directory_selection_and_cancel(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        window = Mock()
+        api = WebApi()
+        api._set_window(window)
+        window.create_file_dialog.return_value = (str(directory),)
+        self.assertEqual(api.select_directory(str(directory)), str(directory.resolve()))
+        window.create_file_dialog.assert_called_once_with(FileDialog.FOLDER, directory=str(directory))
+        window.create_file_dialog.return_value = None
+        self.assertIsNone(api.select_directory(str(directory)))
 
 
 class DatabaseMessagesTests(unittest.TestCase):
