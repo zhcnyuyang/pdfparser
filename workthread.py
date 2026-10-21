@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
+import multiprocessing
 import sqlite3
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from queue import Empty
-from threading import Condition, Event, local
+from threading import Condition, Event, current_thread, local
 from urllib.parse import quote
 
 import parse_utilities
@@ -44,7 +46,8 @@ class TaskCancelled(Exception):
 
 
 def _check_stopping():
-    if _stopping.is_set():
+    cancel_event = getattr(_context, "cancel_event", None)
+    if _stopping.is_set() or (cancel_event is not None and cancel_event.is_set()):
         raise TaskCancelled()
 
 
@@ -61,7 +64,11 @@ def _progress(value):
     if value == getattr(_context, "progress", None):
         return
     _context.progress = value
-    parse_utilities.CurrentProgress = value
+    progress_pipe = getattr(_context, "progress_pipe", None)
+    if progress_pipe is not None:
+        progress_pipe.send(("progress", value))
+        return
+    parse_utilities.current_parse_tasks.update_progress(task_id, value)
     _send("ParseTaskProgress", ParseTaskId=task_id, Progress=value)
 
 
@@ -326,7 +333,93 @@ def do_task(sourcepath: str, targfile: str, option: str):
         render_epub(middle_path, targfile)
     else:
         render_md(middle_path, targfile)
-    parse_utilities.CurrentProgress=0.0
+
+
+def _task_process_loop(connection, task_function):
+    try:
+        while True:
+            task_id, sourcepath, targfile, option, database_file, storage_dir = connection.recv()
+            parse_utilities.DATABASE_FILE = database_file
+            parse_utilities.STORAGE_DIR = storage_dir
+            _context.task_id = task_id
+            _context.progress = 0.0
+            _context.progress_pipe = connection
+            try:
+                task_function(sourcepath, targfile, option)
+            except Exception:
+                connection.send(("error", traceback.format_exc()))
+            else:
+                connection.send(("complete", None))
+    except (EOFError, BrokenPipeError):
+        return
+    finally:
+        connection.close()
+
+
+class _TaskProcess:
+    def __init__(self, task_function=None):
+        context = multiprocessing.get_context("spawn")
+        self.connection, child_connection = context.Pipe()
+        self.process = context.Process(
+            target=_task_process_loop,
+            args=(child_connection, task_function or do_task),
+            name="PDFParserTask",
+        )
+        try:
+            self.process.start()
+        except BaseException:
+            self.connection.close()
+            self.process.close()
+            raise
+        finally:
+            child_connection.close()
+
+    def run(self, task_id, sourcepath, targfile, option):
+        self.connection.send((task_id, sourcepath, targfile, option,
+                              parse_utilities.DATABASE_FILE, parse_utilities.STORAGE_DIR))
+        while True:
+            _check_stopping()
+            if self.connection.poll(0.05):
+                try:
+                    kind, value = self.connection.recv()
+                except EOFError as error:
+                    raise RuntimeError("Parse process exited before completing the task") from error
+                if kind == "progress":
+                    _progress(value)
+                elif kind == "complete":
+                    return
+                elif kind == "error":
+                    raise RuntimeError(f"Parse process failed:\n{value}")
+            elif not self.process.is_alive():
+                raise RuntimeError(f"Parse process exited with code {self.process.exitcode}")
+
+    def close(self):
+        try:
+            if self.process.is_alive():
+                self.process.terminate()
+            self.process.join(timeout=5)
+            if self.process.is_alive():
+                self.process.kill()
+                self.process.join()
+        finally:
+            self.connection.close()
+            self.process.close()
+
+
+def _run_task_process(sourcepath, targfile, option):
+    _check_stopping()
+    worker = getattr(_context, "parse_process", None)
+    if worker is None:
+        worker = _TaskProcess()
+        _context.parse_process = worker
+    try:
+        worker.run(_context.task_id, sourcepath, targfile, option)
+    except BaseException:
+        # Only the child owns parser/model state; terminate it before touching its files.
+        _context.parse_process = None
+        worker.close()
+        _check_stopping()
+        raise
 
 
 def new_parse_task(content=None):
@@ -343,12 +436,22 @@ def request_stop():
         _condition.notify_all()
 
 
-def _task_loop():
+def _task_loop(restart_event=None):
+    try:
+        return _task_loop_with_process(restart_event)
+    finally:
+        worker = getattr(_context, "parse_process", None)
+        _context.parse_process = None
+        if worker is not None:
+            worker.close()
+
+
+def _task_loop_with_process(restart_event=None):
     global taskleft
     failed = set()
     with _database() as connection:
         connection.execute("UPDATE generatetasks SET status='waiting' WHERE status='working'")
-    while not _stopping.is_set():
+    while not _stopping.is_set() and not (restart_event and restart_event.is_set()):
         if not cleanthread.wait_until_idle():
             break
         with _condition:
@@ -357,20 +460,24 @@ def _task_loop():
             row = next((item for item in rows if item["id"] not in failed), None)
             if row is None:
                 taskleft = False
-                _condition.wait_for(lambda: taskleft or _stopping.is_set())
+                _condition.wait_for(lambda: taskleft or _stopping.is_set() or
+                                    (restart_event is not None and restart_event.is_set()))
                 failed.clear()
                 continue
-        if not cleanthread.wait_until_idle() or _stopping.is_set():
+        if not cleanthread.wait_until_idle() or _stopping.is_set() or (restart_event and restart_event.is_set()):
             break
         task_id = row["id"]
         _context.task_id = task_id
         _context.progress = None
+        active_task = None
         try:
             with _database() as connection:
                 connection.execute(
                     "UPDATE generatetasks SET status='working', starttime=?, finishtime=NULL WHERE id=?",
                     (_now(), task_id),
                 )
+            active_task = parse_utilities.current_parse_tasks.add(task_id, current_thread())
+            _context.cancel_event = active_task.stop
             _send(
                 "ParseTaskStart",
                 ParseTaskId=task_id,
@@ -379,23 +486,35 @@ def _task_loop():
                 ParseTaskOption=row["option"],
             )
             _progress(0.0)
-            do_task(row["sourcefile"], row["targfile"], row["option"])
+            _run_task_process(row["sourcefile"], row["targfile"], row["option"])
+            if active_task.stop.is_set():
+                raise TaskCancelled()
             with _database() as connection:
                 connection.execute(
                     "UPDATE generatetasks SET status='finish', finishtime=? WHERE id=?", (_now(), task_id),
                 )
             _send("ParseTaskFinish", ParseTaskId=task_id)
-        except Exception as error:
+        except TaskCancelled:
+            if active_task is not None and active_task.stop.is_set() and not _stopping.is_set():
+                with _database() as connection:
+                    connection.execute("DELETE FROM generatetasks WHERE id=?", (task_id,))
+                return task_id, row["sourcefile"], row["option"]
+            with _database() as connection:
+                connection.execute("UPDATE generatetasks SET status='waiting', finishtime=NULL WHERE id=?", (task_id,))
+            return None
+        except Exception:
             with _database() as connection:
                 connection.execute("UPDATE generatetasks SET status='waiting', finishtime=NULL WHERE id=?", (task_id,))
             failed.add(task_id)
-            if not isinstance(error, TaskCancelled):
-                logger.exception("Generate task %s failed; retained for retry", task_id)
+            logger.exception("Generate task %s failed; retained for retry", task_id)
         finally:
+            if active_task is not None:
+                parse_utilities.current_parse_tasks.remove(task_id)
             _context.task_id = None
+            _context.cancel_event = None
 
 
-def handle_message(message, on_close):
+def handle_message(message, on_close, on_parse_task_stop=None):
     data = json.loads(message)
     if not isinstance(data, dict):
         raise ValueError("Queue message must be a JSON object")
@@ -407,13 +526,19 @@ def handle_message(message, on_close):
         parse_utilities.apply_config()
     elif kind == "NewParseTask":
         new_parse_task(data.get("Content"))
+    elif kind == "ParseTaskStop":
+        task_id = data.get("Content", {}).get("ParseTaskId")
+        if type(task_id) is not int or task_id < 1:
+            raise ValueError("ParseTaskId must be a positive integer")
+        if on_parse_task_stop is not None:
+            on_parse_task_stop(task_id)
     elif kind == "CleanTaskCommit":
         cleanthread.commit_clean_task(data.get("Content"))
     else:
         logger.warning("Unknown queueIn message type: %r", kind)
 
 
-def _message_loop(on_close):
+def _message_loop(on_close, on_parse_task_stop=None):
     while not _stopping.is_set():
         try:
             message = parse_utilities.queueIn.get(timeout=0.2)
@@ -424,7 +549,7 @@ def _message_loop(on_close):
             on_close()
             return
         try:
-            handle_message(message, on_close)
+            handle_message(message, on_close, on_parse_task_stop)
         except Exception:
             logger.exception("Failed to handle queueIn message")
 
@@ -438,19 +563,51 @@ class WorkThreads:
         self.messages = None
         self.cleaning = None
         self.futures = []
+        self._restart_worker = Event()
 
     def start(self):
         global taskleft
         if self.tasks is not None:
             raise RuntimeError("Workers already started")
         _stopping.clear()
+        self._restart_worker.clear()
         cleanthread.reset()
         taskleft = True
         self.tasks = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse-task")
         self.messages = ThreadPoolExecutor(max_workers=1, thread_name_prefix="queue-in")
         self.cleaning = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clean-task")
-        self.futures = [self.tasks.submit(_task_loop), self.messages.submit(_message_loop, self.on_close),
+        self.futures = [self.tasks.submit(_task_loop, self._restart_worker), self.messages.submit(_message_loop, self.on_close, self.stop_parse_task),
                         self.cleaning.submit(cleanthread.clean_loop)]
+
+    def stop_parse_task(self, task_id: int):
+        active_task = parse_utilities.current_parse_tasks.get(task_id)
+        if active_task is None:
+            return
+        self._restart_worker.set()
+        active_task.stop.set()
+        with _condition:
+            _condition.notify_all()
+        try:
+            try:
+                result = self.futures[0].result()
+            finally:
+                self.tasks.shutdown(wait=True)
+            if result is not None:
+                _, sourcefile, option = result
+                with _database() as connection:
+                    cached = connection.execute(
+                        "SELECT id, finish FROM parsetasks WHERE sourcefile=? AND option=?",
+                        (sourcefile, option),
+                    ).fetchone()
+                if cached is not None and not cached["finish"]:
+                    if not cleanthread.clean_a_task(cached["id"], include_unfinished=True):
+                        logger.error("Could not clean stopped parse task %s", task_id)
+                _send("ParseTaskStopped", ParseTaskId=task_id)
+        finally:
+            if not _stopping.is_set():
+                self._restart_worker.clear()
+                self.tasks = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse-task")
+                self.futures[0] = self.tasks.submit(_task_loop, self._restart_worker)
 
     def stop(self):
         request_stop()
@@ -461,11 +618,13 @@ class WorkThreads:
             future.result()
 
 
-def run_renderer(commands, queue_in, queue_out, clean_status=None):
+def run_renderer(commands, queue_in, queue_out, clean_status=None, current_parse_tasks=None):
     """Pass IPC handles through Windows spawn without editing the renderer."""
     parse_utilities.queueIn = queue_in
     parse_utilities.queueOut = queue_out
     if clean_status is not None:
         parse_utilities.clean_status = clean_status
+    if current_parse_tasks is not None:
+        parse_utilities.current_parse_tasks = current_parse_tasks
     from webviewpage import generate_window
     generate_window(commands)

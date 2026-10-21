@@ -25,12 +25,13 @@ type PywebviewApi = {
   parse_task_new(task: ApiParseTaskInput[]): Promise<void>
   parse_task_modify(task: ApiParseTask): Promise<void>
   parse_task_delete(id: number): Promise<void>
+  parse_task_stop(id: number): Promise<void>
   parse_task_list(): Promise<ApiParseTask[]>
   parse_task_more(id: number): Promise<ApiParseTask[]>
   parse_task_next(id: number): Promise<ApiParseTask[]>
   parse_finish_list(): Promise<ApiParseFinishTask[]>
   parse_finish_more(id: number): Promise<ApiParseFinishTask[]>
-  current_parse_task(): Promise<ApiParseTask | null>
+  current_parse_task(): Promise<ApiParseTask[]>
 }
 
 declare global {

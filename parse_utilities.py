@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from multiprocessing import Array, Queue
-from dataclasses import dataclass
+from ctypes import Structure, c_double, c_longlong
+from dataclasses import dataclass, field
 import os
 import sqlite3
 import sys
 from pathlib import Path
+from threading import Event, Thread
 
 from schema_updates import synchronize_schema
 
@@ -32,7 +34,73 @@ STORAGE_DIR = (
 queueIn, queueOut = None, None
 TaskLeft = False
 Cleaning = False
-CurrentProgress=0.0
+
+class _SharedParseTask(Structure):
+    _fields_ = [("id", c_longlong), ("progress", c_double)]
+
+
+@dataclass
+class ActiveParseTask:
+    id: int
+    progress: float
+    thread: Thread
+    stop: Event = field(default_factory=Event)
+
+
+class CurrentParseTasks:
+    def __init__(self):
+        self.tasks: list[ActiveParseTask] = []
+        self._shared = Array(_SharedParseTask, 64)
+
+    def __getstate__(self):
+        return self._shared
+
+    def __setstate__(self, shared):
+        self.tasks = []
+        self._shared = shared
+
+    def add(self, task_id: int, thread: Thread) -> ActiveParseTask:
+        with self._shared.get_lock():
+            slot = next((item for item in self._shared if item.id == 0), None)
+            if slot is None:
+                raise RuntimeError("Too many active parse tasks")
+            task = ActiveParseTask(task_id, 0.0, thread)
+            self.tasks.append(task)
+            slot.id = task_id
+            slot.progress = 0.0
+            return task
+
+    def update_progress(self, task_id: int, progress: float) -> None:
+        with self._shared.get_lock():
+            for task in self.tasks:
+                if task.id == task_id:
+                    task.progress = progress
+                    break
+            for slot in self._shared:
+                if slot.id == task_id:
+                    slot.progress = progress
+                    break
+
+    def get(self, task_id: int) -> ActiveParseTask | None:
+        with self._shared.get_lock():
+            return next((task for task in self.tasks if task.id == task_id), None)
+
+    def remove(self, task_id: int) -> None:
+        with self._shared.get_lock():
+            self.tasks = [task for task in self.tasks if task.id != task_id]
+            for slot in self._shared:
+                if slot.id == task_id:
+                    slot.id = 0
+                    slot.progress = 0.0
+                    break
+
+    def snapshot(self) -> list[dict]:
+        with self._shared.get_lock():
+            return [{"id": slot.id, "curprogress": slot.progress}
+                    for slot in self._shared if slot.id != 0]
+
+
+current_parse_tasks = CurrentParseTasks()
 
 
 class CleanStatus:

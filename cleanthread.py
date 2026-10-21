@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -36,26 +37,37 @@ def _send(out_type, **content):
         parse_utilities.queueOut.put(json.dumps(message))
 
 
-def clean_a_task(task_id: int) -> bool:
+def clean_a_task(task_id: int, *, include_unfinished: bool = False) -> bool:
     try:
         with _database() as connection:
             connection.execute("BEGIN IMMEDIATE")
             task = connection.execute("SELECT * FROM parsetasks WHERE id = ?", (task_id,)).fetchone()
             if task is None:
                 return True
-            if not task["finish"]:
+            if not task["finish"] and not include_unfinished:
                 return False
+            statuses = ("working",) if include_unfinished else ("waiting", "working")
             active = connection.execute(
                 "SELECT 1 FROM generatetasks WHERE sourcefile = ? AND option = ? "
-                "AND status IN ('waiting', 'working') LIMIT 1",
-                (task["sourcefile"], task["option"]),
+                f"AND status IN ({','.join('?' for _ in statuses)}) LIMIT 1",
+                (task["sourcefile"], task["option"], *statuses),
             ).fetchone()
             if active is not None:
                 return False
             images = connection.execute("SELECT path FROM images WHERE task = ?", (task_id,)).fetchall()
             for image in images:
                 Path(image["path"]).unlink(missing_ok=True)
-            Path(task["targfile"]).unlink(missing_ok=True)
+            target = Path(task["targfile"])
+            target.unlink(missing_ok=True)
+            if include_unfinished and not task["finish"]:
+                target.with_name(target.name + ".tmp").unlink(missing_ok=True)
+                resources = target.parent / f"{target.stem}_resources" / str(task_id)
+                if not resources.resolve().is_relative_to(target.parent.resolve()):
+                    raise OSError("Parse task resources are outside the cache directory")
+                if resources.is_symlink():
+                    resources.unlink()
+                elif resources.exists():
+                    shutil.rmtree(resources)
             connection.execute("DELETE FROM images WHERE task = ?", (task_id,))
             connection.execute("DELETE FROM parsetasks WHERE id = ?", (task_id,))
         return True

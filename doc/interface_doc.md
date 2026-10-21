@@ -3,7 +3,7 @@
 ## 1.软件结构
 本软件由三部分组成：
 
-1.**主进程**，负责运行和管理整个应用程序的生命周期。使用MinerU进行文档解析，并维护系统托盘以及渲染进程的启停。
+1.**主进程**，负责运行和管理整个应用程序的生命周期，维护系统托盘以及渲染进程的启停，并管理用于运行MinerU的独立解析子进程。
 
 2.**渲染进程**，基于pywebview，负责管理webview窗口，显示用户界面，并与主进程通过管道进行通信。
 
@@ -101,7 +101,15 @@ InType值为"ApplyConfig"，无Content。
 }
 ```
 
-### 3.5 处理流程
+### 3.5 解析任务停止信号
+
+InType 为 `ParseTaskStop`，Content 包含 `ParseTaskId`（generatetasks 的 id）。解析线程通过独立子进程执行 MinerU，并复用该子进程处理后续任务。主进程收到停止请求后终止对应的解析子进程，使解析线程退出，清理未完成的解析缓存（包括临时文件），然后启动新的解析线程继续处理队列。
+
+```json
+{"InType":"ParseTaskStop","Content":{"ParseTaskId":3}}
+```
+
+### 3.6 处理流程
 
 在主进程中建立一个线程池，线程数为1，循环监听queueIn管道，如果监听到消息，就先读取Type字段，然后用if else结构，对于不同的Type值，交给不同的处理函数。如果这个Type有Content，处理函数的参数就是一个json结构体，值为content的内容。如果没有，处理函数就没有参数。其中“应用设置信号”的处理函数为parse_utilities.apply_config函数。
 
@@ -226,7 +234,15 @@ ParseTaskId，目标任务的id，取数据库中generatetasks表该任务行的
 }
 ```
 
-### 4.5 解析任务创建完成信号
+### 4.5 解析任务停止完成信号
+
+OutType 为 `ParseTaskStopped`，Content 包含 `ParseTaskId`。任务从 generatetasks 删除且清理流程结束后发送，前端据此移除正在解析的任务。
+
+```json
+{"OutType":"ParseTaskStopped","Content":{"ParseTaskId":3}}
+```
+
+### 4.6 解析任务创建完成信号
 
 #### 结构
 
@@ -247,7 +263,7 @@ ParseTaskTargFile
 
 ParseTaskOption
 
-### 4.6 处理流程
+### 4.7 处理流程
 
 渲染进程建立之后，建立一个线程池，线程数为1。监听queueOut管道，收到消息之后，直接将整个消息的字符串（无需解析，就发字符串本身），原封不动转发给前端。转发方式如下：
 通过evaluate_js，调用前端的window.taskListener.onTaskUpdate函数。该函数的参数是一个字符串类型。直接将消息字符串加到参数里，调用该函数即可。消息由前端负责处理。不要编辑前端内容。

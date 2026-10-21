@@ -231,6 +231,15 @@ class WebApi:
                 "ParseTaskChangeType": "delete",
             }])
 
+    def parse_task_stop(self, task_id: int) -> None:
+        import parse_utilities
+
+        if type(task_id) is not int or task_id < 1:
+            raise ValueError("task_id must be a positive integer")
+        if not any(task["id"] == task_id for task in parse_utilities.current_parse_tasks.snapshot()):
+            raise ValueError("Task is not currently parsing")
+        self._send("ParseTaskStop", {"ParseTaskId": task_id})
+
     def parse_task_list(self) -> list[dict]:
         return self._execute(
             "SELECT id, sourcefile, targfile, option FROM generatetasks "
@@ -264,18 +273,21 @@ class WebApi:
             (task_id,),
         )
 
-    def current_parse_task(self) -> dict | None:
+    def current_parse_task(self) -> list[dict]:
         import parse_utilities
 
+        active = parse_utilities.current_parse_tasks.snapshot()
+        if not active:
+            return []
         rows = self._execute(
             "SELECT id, sourcefile, targfile, option FROM generatetasks "
-            "WHERE status = 'working' ORDER BY id ASC LIMIT 1"
+            f"WHERE id IN ({','.join('?' for _ in active)}) ORDER BY id ASC",
+            tuple(task["id"] for task in active),
         )
-        if not rows:
-            return None
-        task = rows[0]
-        task["curprogress"] = parse_utilities.CurrentProgress
-        return task
+        progress = {task["id"]: task["curprogress"] for task in active}
+        for row in rows:
+            row["curprogress"] = progress[row["id"]]
+        return rows
 
     def get_config(self) -> dict | None:
         rows = self._execute(

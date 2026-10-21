@@ -6,13 +6,14 @@ from contextlib import closing
 from pathlib import Path
 from queue import Empty, Queue
 from tempfile import TemporaryDirectory
-from threading import Event, enumerate as enumerate_threads
+from threading import Event, current_thread, enumerate as enumerate_threads
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from webview.event import Event as WebviewEvent
 
 import parse_utilities
+import cleanthread
 import webviewpage
 import workthread
 from webapi import WebApi
@@ -25,6 +26,11 @@ def js_argument(script, callback="window.taskListener.onTaskUpdate"):
     return json.loads(script[len(prefix):-2])
 
 
+class LoadEvent(Event):
+    def __iadd__(self, callback):
+        return self
+
+
 class DatabaseMessagesTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
@@ -35,16 +41,18 @@ class DatabaseMessagesTests(unittest.TestCase):
         self.queue_out = Queue()
         self.enterContext(patch.multiple(
             parse_utilities, DATABASE_FILE=database, queueIn=self.queue_in, queueOut=self.queue_out,
-            CurrentProgress=0.0,
+            current_parse_tasks=parse_utilities.CurrentParseTasks(),
         ))
+        cleanthread.reset()
         self.api = WebApi()
         self.window = Mock()
         self.api._set_window(self.window)
         self.api.parse_task_new([{
-            "sourcefile": "C:/source.pdf", "targfile": "D:/output.epub", "option": "standard",
+            "sourcefile": "C:/source.pdf", "targetfile": "D:/output.epub", "option": "standard",
         }])
         self.task_id = self.api.parse_task_list()[0]["id"]
         self.queue_in.get_nowait()
+        self.window.evaluate_js.reset_mock()
 
     def notification(self, callback="window.taskListener.onTaskUpdate"):
         self.window.evaluate_js.assert_called_once()
@@ -109,7 +117,7 @@ class DatabaseMessagesTests(unittest.TestCase):
             workthread._progress(1.0)
             workthread.request_stop()
 
-        self.enterContext(patch.object(workthread, "do_task", side_effect=finish_task))
+        self.enterContext(patch.object(workthread, "_run_task_process", side_effect=finish_task))
         workthread._task_loop()
         messages = [json.loads(self.queue_out.get_nowait()) for _ in range(4)]
         self.assertEqual(messages[0], {
@@ -124,6 +132,25 @@ class DatabaseMessagesTests(unittest.TestCase):
         ])
         self.assertTrue(self.queue_out.empty())
         self.assertEqual(self.api.parse_finish_list()[0]["id"], self.task_id)
+
+    def test_current_tasks_returns_all_active_progress(self):
+        second_id = self.api._execute(
+            "INSERT INTO generatetasks(sourcefile, targfile, status) "
+            "VALUES (?, ?, 'working') RETURNING id",
+            ("C:/other.pdf", "D:/other.md"),
+        )[0]["id"]
+        self.api._execute("UPDATE generatetasks SET status='working' WHERE id=?", (self.task_id,))
+        tasks = parse_utilities.current_parse_tasks
+        tasks.add(self.task_id, current_thread())
+        tasks.add(second_id, current_thread())
+        tasks.update_progress(self.task_id, 0.25)
+        tasks.update_progress(second_id, 0.75)
+        self.assertEqual(
+            [(task["id"], task["curprogress"]) for task in self.api.current_parse_task()],
+            [(self.task_id, 0.25), (second_id, 0.75)],
+        )
+        tasks.remove(self.task_id)
+        self.assertEqual([task["id"] for task in self.api.current_parse_task()], [second_id])
 
 
 class QueueForwardingTests(unittest.TestCase):
@@ -188,7 +215,7 @@ class QueueForwardingTests(unittest.TestCase):
     def test_generate_window_starts_listener_and_joins_on_exit(self):
         received = Queue()
         window = SimpleNamespace(
-            events=SimpleNamespace(loaded=Event(), closed=WebviewEvent(None)),
+            events=SimpleNamespace(loaded=LoadEvent(), closed=WebviewEvent(None)),
             evaluate_js=lambda script: received.put(js_argument(script)),
         )
         queue_out = Queue()
@@ -208,7 +235,7 @@ class QueueForwardingTests(unittest.TestCase):
         self.assertFalse(any(thread.name.startswith("queue-out") for thread in enumerate_threads()))
 
     def test_start_failure_still_stops_listener(self):
-        window = SimpleNamespace(events=SimpleNamespace(loaded=Event(), closed=WebviewEvent(None)))
+        window = SimpleNamespace(events=SimpleNamespace(loaded=LoadEvent(), closed=WebviewEvent(None)))
         with patch.object(webviewpage, "create_window", return_value=window), \
                 patch.object(webviewpage, "start", side_effect=RuntimeError("startup failed")), \
                 patch.object(webviewpage, "load_icon"), \

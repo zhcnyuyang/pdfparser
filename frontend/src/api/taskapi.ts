@@ -50,10 +50,15 @@ export function parseTaskDelete(id: number): Promise<void> {
     });
 }
 
+export function parseTaskStop(id: number): Promise<void> {
+    return getBridge().parse_task_stop(id)
+}
+
 export function currrentParseTask(): void {
-    pywebview?.api.current_parse_task().then((task: ApiParseTask | null) => {
+    pywebview?.api.current_parse_task().then((tasks: ApiParseTask[]) => {
         const taskStore:any = useParseTaskStore();
-        if (task) {
+        taskStore.clearTaskDoing();
+        tasks.forEach((task) => {
             taskStore.adjustTaskDoing({
                 id: task.id,
                 sourcePath: task.sourcefile,
@@ -62,9 +67,7 @@ export function currrentParseTask(): void {
                 progress: task.curprogress ?? 0,
                 option: task.option
             });
-        } else {
-            taskStore.clearTaskDoing();
-        }
+        });
     });
 }
 

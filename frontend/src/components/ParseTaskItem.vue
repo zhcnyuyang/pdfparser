@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useParseTaskStore } from '../stores/taskstore'
-import { parseTaskDelete, parseTaskModify } from '../api/taskapi'
+import { parseTaskDelete, parseTaskModify, parseTaskStop } from '../api/taskapi'
 import { getBridge } from '../api/bridge'
 import ParseTaskInfo from './ParseTaskInfo.vue'
 import pdfIcon from '../assets/pdf.svg'
@@ -22,6 +22,7 @@ const icon = computed(() => status.value === 'waiting' ? pdfIcon : /\.md$/i.test
 const progress = computed(() => Math.round(Math.min(1, Math.max(0, task.value?.progress ?? 0)) * 100))
 const showInfo = ref(false)
 const busy = ref(false)
+const stopping = ref(false)
 const error = ref('')
 
 async function run(action: () => Promise<void>) {
@@ -40,6 +41,18 @@ function changeOption(option: string) {
 function openDirectory() {
   if (task.value) return getBridge().open_target_directory(task.value.targetPath)
   return Promise.resolve()
+}
+
+async function stopTask() {
+  if (busy.value || stopping.value) return
+  stopping.value = true
+  error.value = ''
+  try {
+    await parseTaskStop(props.ParseTaskId)
+  } catch (cause) {
+    stopping.value = false
+    error.value = String(cause)
+  }
 }
 </script>
 
@@ -69,6 +82,7 @@ function openDirectory() {
       <div class="d-flex gap-2 flex-shrink-0">
         <button class="btn btn-primary action" :title="status === 'waiting' ? '编辑任务' : '任务属性'" :aria-label="status === 'waiting' ? '编辑任务' : '任务属性'" :disabled="busy" @click="showInfo = true"><i :class="status === 'waiting' ? 'bi bi-pencil-square' : 'bi bi-info-circle'"></i></button>
         <button v-if="status === 'waiting'" class="btn btn-danger action" title="删除任务" aria-label="删除任务" :disabled="busy" @click="run(() => parseTaskDelete(ParseTaskId))"><i class="bi bi-trash"></i></button>
+        <button v-if="status === 'doing'" class="btn btn-danger action" :title="stopping ? '正在停止' : '任务停止'" :aria-label="stopping ? '正在停止' : '任务停止'" :aria-busy="stopping" :disabled="busy || stopping" @click="stopTask"><span v-if="stopping" class="spinner-border spinner-border-sm" aria-hidden="true"></span><i v-else class="bi bi-stop-fill"></i></button>
         <button v-if="status === 'done'" class="btn btn-warning text-white action" title="打开目录" aria-label="打开目录" :disabled="busy" @click="run(openDirectory)"><i class="bi bi-folder2-open"></i></button>
       </div>
     </div>
