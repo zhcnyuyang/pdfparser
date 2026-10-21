@@ -155,7 +155,7 @@ class DatabaseMessagesTests(unittest.TestCase):
                         "ParseTaskTargFile": "D:/output.epub", "ParseTaskOption": "standard"},
         })
         self.assertEqual(messages[1:], [
-            {"OutType": "ParseTaskProgress", "Content": {"ParseTaskId": self.task_id, "Progress": 0.0}},
+            {"OutType": "ParseTaskProgress", "Content": {"ParseTaskId": self.task_id, "Progress": 0.05}},
             {"OutType": "ParseTaskProgress", "Content": {"ParseTaskId": self.task_id, "Progress": 1.0}},
             {"OutType": "ParseTaskFinish", "Content": {"ParseTaskId": self.task_id}},
         ])

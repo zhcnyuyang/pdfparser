@@ -485,7 +485,7 @@ def _task_loop_with_process(restart_event=None):
                 ParseTaskTargFile=row["targfile"],
                 ParseTaskOption=row["option"],
             )
-            _progress(0.0)
+            _progress(0.05)
             _run_task_process(row["sourcefile"], row["targfile"], row["option"])
             if active_task.stop.is_set():
                 raise TaskCancelled()

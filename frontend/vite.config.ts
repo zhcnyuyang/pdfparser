@@ -9,7 +9,7 @@ export default defineConfig({
     outDir: '../frontpage',
     emptyOutDir: true,
     rolldownOptions: {
-      input: ['index.html', 'preconfig.html'],
+      input: ['index.html', 'preconfig.html', 'settings.html'],
     },
   },
 })

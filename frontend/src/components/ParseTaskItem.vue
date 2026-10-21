@@ -66,8 +66,13 @@ async function stopTask() {
     <div class="d-flex align-items-center gap-3 p-2">
       <img :src="icon" alt="" width="42" height="48" />
       <div class="task-main flex-grow-1">
-        <a v-if="status === 'done'" href="#" class="task-file-link text-truncate d-block" :title="path" :aria-disabled="busy" @click.prevent="!busy && run(openFile)">{{ filename }}</a>
-        <div v-else class="text-truncate" :title="path">{{ filename }}</div>
+        <div class="d-flex align-items-center gap-2">
+          <a v-if="status === 'done'" href="#" class="task-file-link text-truncate d-block flex-grow-1" :title="path" :aria-disabled="busy" @click.prevent="!busy && run(openFile)">{{ filename }}</a>
+          <div v-else class="task-filename text-truncate flex-grow-1" :title="path">{{ filename }}</div>
+          <span v-if="status === 'doing'" class="small text-secondary d-inline-flex align-items-center gap-1 flex-shrink-0" role="status">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>解析中
+          </span>
+        </div>
         <div class="small text-secondary d-flex flex-wrap gap-2 align-items-center mt-1">
           <span>解析选项：</span>
           <template v-if="status === 'waiting'">
@@ -100,6 +105,7 @@ async function stopTask() {
 <style scoped>
 @import "../styles/commonstyle.sass";
 .task-main { min-width: 0; }
+.task-filename { min-width: 0; }
 .task-file-link { color: inherit; text-decoration: none; }
 .task-file-link:hover,
 .task-file-link:focus-visible { color: var(--bs-primary); text-decoration: underline; }
