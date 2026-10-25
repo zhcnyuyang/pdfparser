@@ -7,6 +7,7 @@ export interface Task {
     finished: boolean
     progress: number | 0
     option: string | 'standard'
+    error?: string
 }
 
 interface ParseTaskState {
@@ -54,6 +55,14 @@ export const useParseTaskStore = defineStore('task', {
             this.removeTaskWaiting(task.id)
             this.removeTaskDoing(task.id)
             this.taskDoing.push(task)
+        },
+        returnTaskToWaiting(taskId: number, error: string):void {
+            const task = this.taskDoing.find(item => item.id === taskId)
+            if (task) {
+                this.removeTaskDoing(taskId)
+                this.addTask({ ...task, progress: 0, error })
+                this.taskWaiting.sort((left, right) => left.id - right.id)
+            }
         },
         addTaskDone(task: Task):void {
             this.removeTaskDoing(task.id)

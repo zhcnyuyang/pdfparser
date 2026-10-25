@@ -162,6 +162,25 @@ class DatabaseMessagesTests(unittest.TestCase):
         self.assertTrue(self.queue_out.empty())
         self.assertEqual(self.api.parse_finish_list()[0]["id"], self.task_id)
 
+    def test_failed_task_returns_to_waiting_and_notifies_frontend(self):
+        self.enterContext(patch.object(workthread, "_stopping", Event()))
+        self.enterContext(patch.object(workthread, "taskleft", False))
+
+        def fail_task(*args):
+            workthread.request_stop()
+            raise RuntimeError("Worker could not start")
+
+        self.enterContext(patch.object(workthread, "_run_task_process", side_effect=fail_task))
+        with self.assertLogs(workthread.logger, level="ERROR"):
+            workthread._task_loop()
+        messages = [json.loads(self.queue_out.get_nowait()) for _ in range(3)]
+        self.assertEqual([message["OutType"] for message in messages],
+                         ["ParseTaskStart", "ParseTaskProgress", "ParseTaskFailed"])
+        self.assertEqual(messages[-1]["Content"],
+                         {"ParseTaskId": self.task_id, "Error": "Worker could not start"})
+        self.assertEqual(self.api.parse_task_list()[0]["id"], self.task_id)
+        self.assertEqual(self.api.current_parse_task(), [])
+
     def test_current_tasks_returns_all_active_progress(self):
         second_id = self.api._execute(
             "INSERT INTO generatetasks(sourcefile, targfile, status) "

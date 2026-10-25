@@ -83,7 +83,7 @@ async function clean() {
     <SectionTitle text="PDF Parser设置" color="purple" />
     <div class="maincard container-fluid rounded-0 shadow-sm border bg-white" id="settingspagemaincard">
       <form class="normalcard container-lg rounded-0 shadow-sm border bg-white p-4" @submit.prevent="apply">
-        <h2 class="h2 mb-4">PDF Parser设置</h2>
+        <h2 class="h2 mb-4">PDF Parser：设置</h2>
         <fieldset :disabled="saving || browsing">
           <div class="mb-4">
             <label class="form-label fw-semibold" for="storage-dir">解析文件存储路径</label>

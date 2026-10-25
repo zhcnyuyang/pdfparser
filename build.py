@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -30,11 +31,15 @@ def main() -> None:
     for relative in ("mainframe.py", "files/config.sql", "frontpage/index.html", "assets/icon.svg"):
         if not (ROOT / relative).is_file():
             raise SystemExit(f"Required build input is missing: {relative}")
+    if not (ROOT / "frontend" / "node_modules").is_dir():
+        raise SystemExit("Install frontend dependencies: cd frontend && npm ci")
     for directory in (BUILD_DIR, DIST_DIR):
         if directory.is_symlink() or directory.is_junction() or directory.resolve() != directory:
             raise SystemExit(f"Build output must be a regular project directory: {directory}")
 
     from app_icon import load_icon
+
+    subprocess.run("npm.cmd run build", cwd=ROOT / "frontend", check=True)
 
     BUILD_DIR.mkdir(exist_ok=True)
     icon_path = BUILD_DIR / "PdfParser.ico"
@@ -43,6 +48,9 @@ def main() -> None:
 
     with TemporaryDirectory(prefix="release-", dir=BUILD_DIR) as staging:
         release = Path(staging)
+        build_environment = os.environ.copy()
+        system32 = Path(build_environment.get("SystemRoot", r"C:\Windows")) / "System32"
+        build_environment["PATH"] = f"{system32}{os.pathsep}{build_environment.get('PATH', '')}"
         subprocess.run(
             [
                 sys.executable, "-m", "PyInstaller",
@@ -54,13 +62,25 @@ def main() -> None:
                 "--icon", str(icon_path),
                 "--add-data", f"{ROOT / 'assets' / 'icon.svg'};assets",
                 "--add-data", f"{ROOT / 'frontpage'};frontpage",
+                "--collect-data", "docvortex",
+                "--collect-data", "mineru",
+                "--collect-data", "latex2mathml",
+                "--collect-data", "ziamath",
+                "--collect-data", "ziafont",
+                "--collect-data", "reportlab",
+                "--collect-data", "magika",
+                "--collect-binaries", "mineru_llama_cpp",
+                "--hidden-import", "docvortex._native",
                 "--hidden-import", "pystray._win32",
                 "--hidden-import", "webview.platforms.winforms",
                 "--hidden-import", "webview.platforms.edgechromium",
                 "--copy-metadata", "sqlite-utils",
+                "--copy-metadata", "latex2mathml",
+                "--copy-metadata", "magika",
                 str(ROOT / "mainframe.py"),
             ],
             cwd=ROOT,
+            env=build_environment,
             check=True,
         )
         shutil.copytree(ROOT / "files", release / "files", ignore=exclude_database)

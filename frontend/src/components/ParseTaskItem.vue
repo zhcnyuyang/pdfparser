@@ -98,6 +98,7 @@ async function stopTask() {
       </div>
     </div>
     <div v-if="error" class="alert alert-danger small" role="alert">{{ error }}</div>
+    <div v-if="task.error" class="alert alert-danger small" role="alert">解析失败：{{ task.error }}</div>
     <ParseTaskInfo v-if="showInfo" :task="task" :status="status" @close="showInfo = false" />
   </div>
 </template>

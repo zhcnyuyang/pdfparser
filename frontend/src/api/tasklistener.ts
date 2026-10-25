@@ -1,4 +1,5 @@
 import { type Task, useParseTaskStore } from '../stores/taskstore.ts'
+import router from '../router'
 
 export function onTaskUpdate(data: string):void {
     let jsonObject:any = JSON.parse(data);
@@ -21,7 +22,7 @@ export function onTaskUpdate(data: string):void {
         const taskStore = useParseTaskStore()
         const task = taskStore.taskDoing.find(item => item.id === jsonObject.Content.ParseTaskId)
         if (task) taskStore.addTaskDone({ ...task, finished: true, progress: 1 })
-        taskStore.setNewDone(true)
+        taskStore.setNewDone(router.currentRoute.value.name !== 'parse-done')
     }
     else if (jsonObject.OutType === 'ParseTaskProgress')
     {
@@ -35,6 +36,10 @@ export function onTaskUpdate(data: string):void {
     else if (jsonObject.OutType === 'ParseTaskStopped')
     {
         useParseTaskStore().removeTaskDoing(jsonObject.Content.ParseTaskId)
+    }
+    else if (jsonObject.OutType === 'ParseTaskFailed')
+    {
+        useParseTaskStore().returnTaskToWaiting(jsonObject.Content.ParseTaskId, jsonObject.Content.Error)
     }
     else if (jsonObject.OutType === 'TaskUpdate')
     {

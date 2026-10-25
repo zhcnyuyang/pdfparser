@@ -4,8 +4,10 @@ from multiprocessing import Array, Queue
 from ctypes import Structure, c_double, c_longlong
 from dataclasses import dataclass, field
 import os
+import logging
 import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 from threading import Event, Thread
 
@@ -23,6 +25,46 @@ DB_DIR = (
 )
 DATABASE_FILE = DB_DIR / "data.db"
 DATABASE_SCHEMA_FILE = FILES_DIR / "config.sql"
+LOG_ENABLED = True
+
+
+class _DailyFileHandler(logging.FileHandler):
+    def __init__(self):
+        self._log_date = None
+        self._log_directory = None
+        super().__init__(self._filename(), encoding="utf-8", delay=True)
+
+    def _filename(self):
+        self._log_date = datetime.now().strftime("%Y%m%d")
+        self._log_directory = DATABASE_FILE.parent / "logs"
+        return str(self._log_directory / f"{self._log_date}_log.txt")
+
+    def emit(self, record):
+        with self.lock:
+            if (datetime.now().strftime("%Y%m%d") != self._log_date
+                    or DATABASE_FILE.parent / "logs" != self._log_directory):
+                if self.stream is not None:
+                    self.stream.close()
+                    self.stream = None
+                self.baseFilename = os.path.abspath(self._filename())
+            self._log_directory.mkdir(parents=True, exist_ok=True)
+            super().emit(record)
+
+
+def configure_logging():
+    logger = logging.getLogger("workthread")
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+        handler.close()
+    logger.disabled = not LOG_ENABLED
+    if LOG_ENABLED:
+        logger.setLevel(logging.INFO)
+        handler = _DailyFileHandler()
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s %(levelname)s [%(processName)s:%(threadName)s] %(message)s"
+        ))
+        logger.addHandler(handler)
+    logger.propagate = False
 
 OPTION = "standard"
 STORAGE_DIR = (
