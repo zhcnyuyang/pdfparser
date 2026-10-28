@@ -16,9 +16,11 @@ const task = computed(() => {
   const tasks = status.value === 'waiting' ? store.taskWaiting : status.value === 'doing' ? store.taskDoing : store.taskDone
   return tasks.find(item => item.id === props.ParseTaskId)
 })
-const path = computed(() => (status.value === 'waiting' ? task.value?.sourcePath : task.value?.targetPath) ?? '')
+const showSource = computed(() => status.value === 'waiting' || status.value === 'doing')
+const path = computed(() => (showSource.value ? task.value?.sourcePath : task.value?.targetPath) ?? '')
 const filename = computed(() => path.value.split(/[\\/]/).pop())
-const icon = computed(() => status.value === 'waiting' ? pdfIcon : /\.md$/i.test(path.value) ? mdIcon : /\.epub$/i.test(path.value) ? epubIcon : fileIcon)
+const icon = computed(() => showSource.value ? pdfIcon : /\.md$/i.test(path.value) ? mdIcon : /\.epub$/i.test(path.value) ? epubIcon : fileIcon)
+const targetFormat = computed(() => task.value?.targetPath.match(/\.([^./\\]+)$/)?.[1].toUpperCase() ?? '')
 const progress = computed(() => Math.round(Math.min(1, Math.max(0, task.value?.progress ?? 0)) * 100))
 const showInfo = ref(false)
 const busy = ref(false)
@@ -82,6 +84,7 @@ async function stopTask() {
             </label>
           </template>
           <span v-else>{{ task.option === 'advanced' ? 'Advanced' : 'Standard' }}</span>
+          <span v-if="showSource" class="ms-2">目标格式：{{ targetFormat }}。</span>
         </div>
         <div v-if="status === 'doing'" class="d-flex align-items-center gap-2 mt-2">
           <div class="progress flex-grow-1" role="progressbar" aria-label="解析进度" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100">

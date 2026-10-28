@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { filterSupportedFiles, newTaskFormatSupport } from '../api/ApiFormat.ts'
 import { getBridge } from '../api/bridge'
 
@@ -35,8 +35,11 @@ const markdownEnabled = ref(false)
 const epubDirectory = ref('')
 const markdownDirectory = ref('')
 const dragging = ref(false)
+const waitingForPaths = ref(false)
+const dropError = ref('')
 const directoryLoading = ref(false)
 const directoryError = ref('')
+let dropTimeout: number | undefined
 
 const assetIcons = import.meta.glob('../assets/*.svg', {
   eager: true,
@@ -45,7 +48,7 @@ const assetIcons = import.meta.glob('../assets/*.svg', {
 }) as Record<string, string>
 
 const canConfirm = computed(() => {
-  if (directoryLoading.value) return false
+  if (directoryLoading.value || waitingForPaths.value) return false
   if (!files.value.length || (!epubEnabled.value && !markdownEnabled.value)) return false
   if (epubEnabled.value && !epubDirectory.value.trim()) return false
   return !markdownEnabled.value || Boolean(markdownDirectory.value.trim())
@@ -102,7 +105,40 @@ async function browseDirectory(target: 'epub' | 'md') {
 
 function addDroppedFiles(event: DragEvent) {
   dragging.value = false
-  addPaths(Array.from(event.dataTransfer?.files ?? []).map(pathOf))
+  if (waitingForPaths.value) return
+  dropError.value = ''
+  const droppedFiles = Array.from(event.dataTransfer?.files ?? [])
+  const supported = droppedFiles.filter(file => filterSupportedFiles([file.name]).length > 0)
+  if (!supported.length) return
+  const paths = supported.map(pathOf)
+  if (paths.every(isAbsolutePath)) {
+    addPaths(paths)
+    return
+  }
+  if (!window.pywebview?.api) {
+    dropError.value = '请在 PDF Parser 桌面程序中拖入文件，以获取完整路径。'
+    return
+  }
+  waitingForPaths.value = true
+  dropTimeout = window.setTimeout(() => {
+    waitingForPaths.value = false
+    dropError.value = '无法读取拖入文件的完整路径，请重试或使用“添加任务”选择文件。'
+  }, 5000)
+}
+
+function receiveDroppedPaths(event: Event) {
+  if (!waitingForPaths.value) return
+  window.clearTimeout(dropTimeout)
+  waitingForPaths.value = false
+  const detail: unknown = (event as CustomEvent).detail
+  const paths = Array.isArray(detail)
+    ? filterSupportedFiles(detail.filter((path): path is string => typeof path === 'string' && isAbsolutePath(path)))
+    : []
+  if (!paths.length) {
+    dropError.value = '无法读取拖入文件的完整路径，请重新选择文件。'
+    return
+  }
+  addPaths(paths)
 }
 
 function removeFile(path: string) {
@@ -124,9 +160,15 @@ function confirm() {
 }
 
 onMounted(async () => {
+  window.addEventListener('pdfparser-files-dropped', receiveDroppedPaths)
   addPaths(props.initialFiles)
   await nextTick()
   dialog.value?.showModal()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('pdfparser-files-dropped', receiveDroppedPaths)
+  window.clearTimeout(dropTimeout)
 })
 </script>
 
@@ -173,6 +215,8 @@ onMounted(async () => {
             </div>
           </div>
           <div class="form-text">支持拖放文件，仅添加 {{ newTaskFormatSupport.join('、').toUpperCase() }} 格式。</div>
+          <div v-if="waitingForPaths" class="form-text" role="status">正在读取文件路径…</div>
+          <div v-if="dropError" class="alert alert-danger small mt-2 mb-0" role="alert">{{ dropError }}</div>
         </section>
 
         <fieldset class="mt-4">
