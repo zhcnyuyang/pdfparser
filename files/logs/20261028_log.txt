@@ -1,0 +1,9 @@
+2026-10-28 19:18:52,278 INFO [PDFParserTask:MainThread] Parse task 1 started: error.pdf -> output.md (standard)
+2026-10-28 19:18:52,280 ERROR [PDFParserTask:MainThread] Parse task 1 failed
+Traceback (most recent call last):
+  File "H:\pdfparser\workthread.py", line 357, in _task_process_loop
+    task_function(sourcepath, targfile, option)
+  File "H:\pdfparser\tests\test_parse_task_stop.py", line 50, in failing_parse_task
+    raise ValueError("test parse failure")
+ValueError: test parse failure
+2026-10-28 19:18:53,773 INFO [PDFParserTask:MainThread] Parse task 1 started: crash.pdf -> output.md (standard)

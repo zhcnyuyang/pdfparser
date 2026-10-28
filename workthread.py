@@ -236,9 +236,10 @@ def _asset_references(data):
     return sorted(references)
 
 
-def render_epub(sourcepath: str, targfile: str):
+def render_epub(sourcepath: str, targfile: str, pdf_path: str | None = None):
     from mineru.render import RenderFormat, render
     from mineru.render.contracts import EpubRenderOptions
+    from epub_navigation import repair_epub_navigation
 
     _check_stopping()
     middle = _load_middle(sourcepath)
@@ -249,6 +250,9 @@ def render_epub(sourcepath: str, targfile: str):
         return _asset_path(Path(sourcepath).parent, name).read_bytes()
 
     output = render(middle, RenderFormat.EPUB, options=EpubRenderOptions(asset_resolver=resolve))
+    _check_stopping()
+    output, bookmark_count = repair_epub_navigation(output, Path(pdf_path) if pdf_path else None)
+    logger.info("EPUB navigation ready: %s", "PDF bookmarks" if bookmark_count else "generated navigation")
     _render_progress(0.9)
     _write_atomic(Path(targfile), output)
     _render_progress(1.0)
@@ -332,7 +336,7 @@ def do_task(sourcepath: str, targfile: str, option: str):
         )
     if suffix == ".epub":
         logger.info("Rendering EPUB: %s", targfile)
-        render_epub(middle_path, targfile)
+        render_epub(middle_path, targfile, sourcepath)
     else:
         logger.info("Rendering Markdown: %s", targfile)
         render_md(middle_path, targfile)

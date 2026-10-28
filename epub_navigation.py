@@ -272,8 +272,8 @@ def _build_ncx(title: str, identifier: str, bookmarks: list[_Bookmark]) -> bytes
     return etree.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def repair_epub_navigation(epub_bytes: bytes, pdf_path: Path) -> tuple[bytes, int]:
-    pdf_bookmarks = _read_bookmarks(pdf_path)
+def repair_epub_navigation(epub_bytes: bytes, pdf_path: Path | None = None) -> tuple[bytes, int]:
+    pdf_bookmarks = _read_bookmarks(pdf_path) if pdf_path is not None and pdf_path.is_file() else []
 
     with ZipFile(BytesIO(epub_bytes)) as original:
         content = etree.parse(BytesIO(original.read(CONTENT_PATH)))
