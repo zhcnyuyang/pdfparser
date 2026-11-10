@@ -3,3 +3,4 @@
 /dist/
 /files/data.db
 /.build
+/files/logs/

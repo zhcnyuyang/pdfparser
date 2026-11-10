@@ -15,11 +15,12 @@ BUILD_DIR = ROOT / "build"
 DIST_DIR = ROOT / "dist"
 
 
-def exclude_database(_directory: str, names: list[str]) -> list[str]:
+def exclude_runtime_files(directory: str, names: list[str]) -> list[str]:
     return [
         name for name in names
         if name.lower() == "data.db"
         or name.lower().startswith(("data.db-", "data.db."))
+        or (Path(directory) == ROOT / "files" and name.lower() == "logs")
     ]
 
 
@@ -83,7 +84,7 @@ def main() -> None:
             env=build_environment,
             check=True,
         )
-        shutil.copytree(ROOT / "files", release / "files", ignore=exclude_database)
+        shutil.copytree(ROOT / "files", release / "files", ignore=exclude_runtime_files)
         # Keep any previous output, including files the user may have added.
         previous = None
         if DIST_DIR.exists():
