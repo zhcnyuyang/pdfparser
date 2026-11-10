@@ -1,4 +1,4 @@
-"""Build the Windows release: uv run --group build python build.py."""
+"""Build the Windows directory release: uv run --group build python build.py."""
 from __future__ import annotations
 
 import importlib.util
@@ -47,16 +47,16 @@ def main() -> None:
         icon.save(icon_path, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (256, 256)])
 
     with TemporaryDirectory(prefix="release-", dir=BUILD_DIR) as staging:
-        release = Path(staging)
+        release = Path(staging) / "PdfParser"
         build_environment = os.environ.copy()
         system32 = Path(build_environment.get("SystemRoot", r"C:\Windows")) / "System32"
         build_environment["PATH"] = f"{system32}{os.pathsep}{build_environment.get('PATH', '')}"
         subprocess.run(
             [
                 sys.executable, "-m", "PyInstaller",
-                "--noconfirm", "--clean", "--onefile", "--windowed",
+                "--noconfirm", "--clean", "--onedir", "--windowed",
                 "--name", "PdfParser",
-                "--distpath", str(release),
+                "--distpath", str(release.parent),
                 "--workpath", str(BUILD_DIR / "pyinstaller"),
                 "--specpath", str(BUILD_DIR),
                 "--icon", str(icon_path),
@@ -98,7 +98,7 @@ def main() -> None:
         if previous is not None:
             print(f"Previous output preserved: {previous}")
     print(f"Built: {DIST_DIR / 'PdfParser.exe'}")
-    print("files/ is external; frontpage/ and assets/icon.svg are embedded in the EXE.")
+    print("files/ is next to the EXE; bundled dependencies and resources are in _internal/. Distribute the entire dist/ directory.")
 
 
 if __name__ == "__main__":
