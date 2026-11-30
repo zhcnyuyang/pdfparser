@@ -1,5 +1,5 @@
 --
--- SQLiteStudio v3.4.19 生成的文件，周三 10月 14 17:10:45 2026
+-- SQLiteStudio v3.4.19 生成的文件，周六 11月 21 20:13:03 2026
 --
 -- 所用的文本编码：UTF-8
 --
@@ -21,7 +21,10 @@ CREATE TABLE IF NOT EXISTS parsetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT 
 -- 表：settings
 DROP TABLE IF EXISTS settings;
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL, storage_dir TEXT, confirmed_time TEXT NOT NULL, option TEXT NOT NULL DEFAULT standard, mineru_dir TEXT, auto_clean_day INTEGER DEFAULT (15), CHECK (option IN ("standard", "advanced")));
-INSERT INTO settings (id, storage_dir, confirmed_time, option, mineru_dir, auto_clean_day) VALUES (1, NULL, '2026-10-10T15:28:23', 'standard', 'C:\Users\k7805\.mineru', NULL);
+
+-- 表：translatetasks
+DROP TABLE IF EXISTS translatetasks;
+CREATE TABLE IF NOT EXISTS translatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL UNIQUE, sourcefile TEXT NOT NULL, targfile TEXT NOT NULL, status TEXT NOT NULL DEFAULT unparsed, starttime TEXT NOT NULL, finishtime TEXT NOT NULL, option TEXT DEFAULT BOTH, relatedparsetaskid INTEGER REFERENCES parsetasks (id) ON DELETE SET NULL, CHECK (option IN ('BOTH', 'TRANSLATEONLY')), CHECK (status IN ('unparsed', 'waiting', 'doing', 'done')));
 
 -- 索引：createtime
 DROP INDEX IF EXISTS createtime;

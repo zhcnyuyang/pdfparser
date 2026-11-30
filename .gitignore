@@ -4,3 +4,5 @@
 /files/data.db
 /.build
 /files/logs/
+/tests/__pycache__
+/__pycache__
