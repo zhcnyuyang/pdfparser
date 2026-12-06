@@ -4,6 +4,7 @@ export interface ApiParseTask {
     targetfile: string
     targfile?: string
     curprogress?: number
+    stage?: string
     option: string
 }
 

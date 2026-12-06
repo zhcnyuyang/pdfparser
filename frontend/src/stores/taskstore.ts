@@ -6,6 +6,7 @@ export interface Task {
     targetPath: string
     finished: boolean
     progress: number | 0
+    stage?: string
     option: string | 'standard'
     error?: string
 }
@@ -60,7 +61,7 @@ export const useParseTaskStore = defineStore('task', {
             const task = this.taskDoing.find(item => item.id === taskId)
             if (task) {
                 this.removeTaskDoing(taskId)
-                this.addTask({ ...task, progress: 0, error })
+                this.addTask({ ...task, progress: 0, stage: undefined, error })
                 this.taskWaiting.sort((left, right) => left.id - right.id)
             }
         },

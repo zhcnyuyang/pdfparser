@@ -18,7 +18,10 @@ class PreconfigTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as connection:
             connection.executescript(parse_utilities.DATABASE_SCHEMA_FILE.read_text(encoding="utf-8"))
             with connection:
-                connection.execute("UPDATE settings SET mineru_dir=NULL, storage_dir=NULL, option='advanced', auto_clean_day=7")
+                connection.execute(
+                    "INSERT INTO settings (confirmed_time, option, auto_clean_day) VALUES (?, ?, ?)",
+                    ("2026-01-01T00:00:00", "advanced", 7),
+                )
         self.storage = self.directory / "storage"
         self.storage.mkdir()
         self.mineru = self.directory / "mineru"

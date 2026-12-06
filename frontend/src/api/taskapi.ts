@@ -65,6 +65,7 @@ export function currrentParseTask(): void {
                 targetPath: task.targetfile ?? task.targfile ?? '',
                 finished: false,
                 progress: task.curprogress ?? 0,
+                stage: task.stage,
                 option: task.option
             });
         });

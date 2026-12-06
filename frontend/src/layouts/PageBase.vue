@@ -69,7 +69,7 @@ onUnmounted(() => {
 
         <splitter class="my-2" />
 
-        <div class="small text-center text-white-50 mt-4 mb-1">文档翻译</div>
+        <!-- <div class="small text-center text-white-50 mt-4 mb-1">文档翻译</div>
         <RouterLink class="nav-link sidebar-link" to="/translatedoing">
           <i class="bi bi-translate" aria-hidden="true"></i>
           <span>进行中（文档翻译）</span>
@@ -77,7 +77,18 @@ onUnmounted(() => {
         <RouterLink class="nav-link sidebar-link" to="/translatedone">
           <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i>
           <span>已完成（文档翻译）</span>
-        </RouterLink>
+        </RouterLink> -->
+
+        <div class="small text-center text-white-50 mt-4 mb-1">文档翻译（待完工）</div>
+        <span class="nav-link sidebar-link disabled" aria-disabled="true">
+          <i class="bi bi-translate" aria-hidden="true"></i>
+          <span>进行中（文档翻译）</span>
+        </span>
+        <span class="nav-link sidebar-link disabled" aria-disabled="true">
+          <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i>
+          <span>已完成（文档翻译）</span>
+          <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
+        </span>
 
         <!--关闭按钮，居于左侧导航最底部，高度略高，宽度与链接一致，红底白字，请运行代码提示修改为居于左侧栏最底部-->
         <button class="nav-link sidebar-button mt-auto" type="button" :disabled="!pywebviewReady" @click="shutDown">

@@ -92,6 +92,7 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(self.messages()[-1]["Content"]["Progress"], 1.0)
 
     def test_regular_cleanup_uses_nonnegative_setting(self):
+        self.api._execute("INSERT INTO settings (confirmed_time) VALUES (?)", ("2026-01-01T00:00:00",))
         with patch.object(cleanthread, "commit_clean_task") as commit:
             for clean_day, expected in [(7, {"daysbefore": 7}), (0, {"daysbefore": 0}), (-1, None), (None, None)]:
                 with self.subTest(clean_day=clean_day):

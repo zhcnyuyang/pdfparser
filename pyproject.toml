@@ -1,11 +1,15 @@
 [project]
 name = "pythonproject"
-version = "0.1.0"
+version = "0.75"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "langchain>=1.5.2",
-    "mineru[torch]>=4.0,<5",
+    "mineru==4.0.10",
+    "mineru-llama-cpp==0.1.5; sys_platform == 'win32'",
+    "mineru-llama-cpp==0.1.2; sys_platform != 'win32'",
     "minio>=7.2.20",
+    "onnxruntime>=1.20.1; sys_platform != 'win32' or platform_machine != 'AMD64'",
+    "onnxruntime-gpu==1.26.0; sys_platform == 'win32' and platform_machine == 'AMD64'",
     "pillow>=12.3.0",
     "pypdf>=6.19.0",
     "pystray>=0.19.5",
@@ -13,18 +17,19 @@ dependencies = [
     "requests>=2.34.2",
     "resvg-py>=0.5.0",
     "sqlite-utils>=4.2.1",
-    "torch>=2.7,<3",
-    "torchvision>=0.26.0",
 ]
 
-[tool.uv.sources]
-torch = { index = "pytorch-cu128", marker = "sys_platform == 'win32'" }
-torchvision = { index = "pytorch-cu128", marker = "sys_platform == 'win32'" }
+[tool.pdfparser]
+publisher = "zhcnyuyang"
 
-[[tool.uv.index]]
-name = "pytorch-cu128"
-url = "https://download.pytorch.org/whl/cu128"
-explicit = true
+[tool.uv]
+required-version = ">=0.12"
+# The Windows x64 GPU wheel supplies the same onnxruntime module and includes the CPU provider.
+# Remove MinerU's self-dependency on its Torch extra for Apple Silicon as well.
+exclude-dependencies = [
+    { package = { name = "mineru" }, dependencies = ["onnxruntime", "mineru"] },
+    { package = { name = "magika" }, dependencies = ["onnxruntime"] },
+]
 
 [dependency-groups]
 build = [

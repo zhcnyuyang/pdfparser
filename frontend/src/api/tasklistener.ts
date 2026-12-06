@@ -30,7 +30,8 @@ export function onTaskUpdate(data: string):void {
         const task = taskStore.taskDoing.find(item => item.id === jsonObject.Content.ParseTaskId)
         if (task) taskStore.adjustTaskDoing({
             ...task,
-            progress: jsonObject.Content.Progress ?? jsonObject.Content.ParseTaskProgress ?? 0
+            progress: jsonObject.Content.Progress ?? jsonObject.Content.ParseTaskProgress ?? 0,
+            stage: jsonObject.Content.Stage ?? task.stage
         })
     }
     else if (jsonObject.OutType === 'ParseTaskStopped')

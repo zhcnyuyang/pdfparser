@@ -6,7 +6,7 @@ import multiprocessing
 import sqlite3
 import traceback
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import parse_utilities
 import cleanthread
+from inference_runtime import configure_inference_runtime, configure_onnx_runtime, ensure_output_streams
 
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,10 @@ class TaskCancelled(Exception):
     pass
 
 
+class InferenceProcessExited(RuntimeError):
+    pass
+
+
 def _check_stopping():
     cancel_event = getattr(_context, "cancel_event", None)
     if _stopping.is_set() or (cancel_event is not None and cancel_event.is_set()):
@@ -56,20 +61,25 @@ def _send(out_type, **content):
         parse_utilities.queueOut.put(json.dumps({"OutType": out_type, "Content": content}))
 
 
-def _progress(value):
+def _progress(value, stage=None):
     task_id = getattr(_context, "task_id", None)
     if task_id is None:
         return
-    value = min(1.0, max(getattr(_context, "progress", 0.0) or 0.0, float(value)))
-    if value == getattr(_context, "progress", None):
+    previous = getattr(_context, "progress", None)
+    previous_stage = getattr(_context, "progress_stage", None)
+    value = min(1.0, max(previous or 0.0, round(float(value), 3)))
+    if value == previous and (stage is None or stage == previous_stage):
         return
     _context.progress = value
+    if stage is not None:
+        _context.progress_stage = stage
     progress_pipe = getattr(_context, "progress_pipe", None)
     if progress_pipe is not None:
-        progress_pipe.send(("progress", value))
+        progress_pipe.send(("progress", (value, stage)))
         return
-    parse_utilities.current_parse_tasks.update_progress(task_id, value)
-    _send("ParseTaskProgress", ParseTaskId=task_id, Progress=value)
+    parse_utilities.current_parse_tasks.update_progress(task_id, value, stage)
+    fields = {"Stage": stage} if stage is not None else {}
+    _send("ParseTaskProgress", ParseTaskId=task_id, Progress=value, **fields)
 
 
 def _render_progress(value):
@@ -101,26 +111,92 @@ def _write_atomic(path, payload):
         temporary.unlink(missing_ok=True)
 
 
-def _parse_with_progress(sourcepath, option):
-    from mineru.parser import parse
-    from mineru.backend.analysis.pdf import window
+def _track_batches(tqdm_class, report, phases):
+    class ParseProgress(tqdm_class):
+        def __init__(self, *args, **kwargs):
+            self.phase = phases.get(kwargs.get("desc"))
+            self.completed = 0
+            super().__init__(*args, **kwargs)
+            if self.phase is not None:
+                report(*self.phase, 0)
 
-    # MinerU 4 has no public progress callback. Keep whole-document postprocessing
-    # and observe completed processing windows, restoring the hook on every exit.
+        def update(self, n=1):
+            result = super().update(n)
+            if self.phase is not None and self.total:
+                self.completed += n
+                report(*self.phase, min(1, self.completed / self.total))
+            return result
+
+    return ParseProgress
+
+
+def _parse_with_progress(sourcepath, option):
+    _progress(0.07, "prepare")
+    if option == "basic":
+        configure_onnx_runtime(force_cpu=True)
+    else:
+        configure_inference_runtime()
+    from mineru.backend.analysis.pdf import window
+    from mineru.model.layout import pp_doclayout_v2_onnx as layout
+    from mineru.parser import parse
+    from mineru_vl_utils.vlm_client import llama_cpp_engine_client, utils as vlm_utils
+
+    # MinerU 4.0.10 exposes the counters through its local tqdm imports.
+    # Observe them while keeping its document-wide processing and caching intact.
     original = window._process_pdf_window
+    span = None
+
+    def report(stage, start, end, fraction):
+        if span is None:
+            return
+        _check_stopping()
+        first, size, total = span
+        _progress(0.10 + 0.75 * (first + size * (start + (end - start) * fraction)) / total, stage)
 
     def process_window(file_bytes, document, processing_window, **kwargs):
-        _check_stopping()
-        result = original(file_bytes, document, processing_window, **kwargs)
-        _check_stopping()
-        _progress(0.9 * (processing_window.end + 1) / kwargs["page_count"])
-        return result
+        nonlocal span
+        first = processing_window.start
+        span = first, processing_window.end + 1 - first, kwargs["page_count"]
+        report("rasterize", 0, 0.08, 0)
+        try:
+            result = original(file_bytes, document, processing_window, **kwargs)
+            report("postprocess", 1, 1, 1)
+            return result
+        finally:
+            span = None
 
-    window._process_pdf_window = process_window
-    try:
-        return parse(Path(sourcepath), tier=option)
-    finally:
-        window._process_pdf_window = original
+    timer = window.stage_timer
+
+    @contextmanager
+    def stage_timer(name):
+        with timer(name):
+            if name in {"pdf.table_orientation", "pdf.native_tables"}:
+                report("layout", 0.32, 0.32, 0)
+            elif name in {"pdf.formulas", "pdf.table_recognition", "pdf.ocr_detection",
+                          "pdf.ocr_recognition", "pdf.text_fill", "pdf.image_assets"}:
+                report("postprocess", 0.92, 0.92, 0)
+            yield
+        if name == "pdf.render":
+            report("layout", 0.08, 0.08, 1)
+
+    extraction_phases = {
+        "Two Step Extraction": ("extract", 0.34, 0.92),
+        vlm_utils.VLM_PREDICT_DESC: ("extract", 0.34, 0.92),
+    }
+    with ExitStack() as hooks:
+        for module, name, replacement in (
+            (window, "_process_pdf_window", process_window),
+            (window, "stage_timer", stage_timer),
+            (layout, "tqdm", _track_batches(layout.tqdm, report, {"Layout Predict": ("layout", 0.08, 0.32)})),
+            (vlm_utils, "tqdm", _track_batches(vlm_utils.tqdm, report, extraction_phases)),
+            (llama_cpp_engine_client, "tqdm",
+             _track_batches(llama_cpp_engine_client.tqdm, report, extraction_phases)),
+        ):
+            hooks.callback(setattr, module, name, getattr(module, name))
+            setattr(module, name, replacement)
+        result = parse(Path(sourcepath), tier=option)
+    _progress(0.86, "postprocess")
+    return result
 
 
 def _rewrite_assets(value, replacements):
@@ -142,68 +218,62 @@ def _rewrite_assets(value, replacements):
                 _rewrite_assets(item, replacements)
 
 
-def do_parse_pdf(sourcepath: str, option: str) -> bool:
+def do_parse_pdf(sourcepath: str, option: str) -> None:
     """Persist a MinerU document and its assets for the matching parse task."""
-    try:
-        _check_stopping()
+    _check_stopping()
+    with _database() as connection:
+        row = connection.execute(
+            "SELECT * FROM parsetasks WHERE sourcefile = ? AND option = ?",
+            (str(sourcepath), option),
+        ).fetchone()
+    if row is None:
+        raise ValueError("No matching parse task")
+    target = Path(_absolute_path(row["targfile"]))
+    if row["targfile"] != str(target):
         with _database() as connection:
-            row = connection.execute(
-                "SELECT * FROM parsetasks WHERE sourcefile = ? AND option = ?",
-                (str(sourcepath), option),
-            ).fetchone()
-        if row is None:
-            raise ValueError("No matching parse task")
-        target = Path(_absolute_path(row["targfile"]))
-        if row["targfile"] != str(target):
-            with _database() as connection:
-                connection.execute(
-                    "UPDATE parsetasks SET targfile = ? WHERE id = ?",
-                    (str(target), row["id"]),
-                )
-        if row["finish"] == 1:
-            return True
-        if option not in ("standard", "advanced"):
-            raise ValueError(f"Unsupported parse option: {option}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        result = _parse_with_progress(sourcepath, option)
-        _check_stopping()
-
-        from docvortex.export import materialize_middle, validate_materialized_assets
-        from mineru.parser import ParseResult
-
-        middle, assets = materialize_middle(result.middle_json)
-        validate_materialized_assets(middle, assets)
-        data = ParseResult(middle).to_dict()
-        # MinerU names images by page/block, so separate documents need a namespace.
-        prefix = f"{target.stem}_resources/{row['id']}"
-        replacements = {name: f"{prefix}/{name}" for name in assets}
-        _rewrite_assets(data, replacements)
-        with _database() as connection:
-            connection.execute("DELETE FROM images WHERE task = ?", (row["id"],))
-        for name, payload in assets.items():
-            _check_stopping()
-            path = _asset_path(target.parent, replacements[name])
-            _write_atomic(path, payload)
-            with _database() as connection:
-                connection.execute(
-                    "INSERT INTO images(path, time, task) VALUES (?, ?, ?) "
-                    "ON CONFLICT(path) DO UPDATE SET time=excluded.time, task=excluded.task",
-                    (_absolute_path(path), _now(True), row["id"]),
-                )
-        _write_atomic(target, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
-        with _database() as connection:
-            finished_at = _now(True)
             connection.execute(
-                "UPDATE parsetasks SET finish = 1, finish_time = ?, last_use_time = ? WHERE id = ?",
-                (finished_at, finished_at, row["id"]),
+                "UPDATE parsetasks SET targfile = ? WHERE id = ?",
+                (str(target), row["id"]),
             )
-        _progress(0.9)
-        return True
-    except TaskCancelled:
-        raise
-    except Exception:
-        logger.exception("PDF parsing failed: %s", sourcepath)
-        return False
+    if row["finish"] == 1:
+        return
+    if option not in ("standard", "advanced"):
+        raise ValueError(f"Unsupported parse option: {option}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    cpu_recovery = getattr(_context, "cpu_recovery", False)
+    result = _parse_with_progress(sourcepath, "basic" if cpu_recovery else option)
+    _check_stopping()
+
+    from docvortex.export import materialize_middle, validate_materialized_assets
+    from mineru.parser import ParseResult
+
+    middle, assets = materialize_middle(result.middle_json)
+    validate_materialized_assets(middle, assets)
+    data = ParseResult(middle).to_dict()
+    # MinerU names images by page/block, so separate documents need a namespace.
+    prefix = f"{target.stem}_resources/{row['id']}"
+    replacements = {name: f"{prefix}/{name}" for name in assets}
+    _rewrite_assets(data, replacements)
+    with _database() as connection:
+        connection.execute("DELETE FROM images WHERE task = ?", (row["id"],))
+    for name, payload in assets.items():
+        _check_stopping()
+        path = _asset_path(target.parent, replacements[name])
+        _write_atomic(path, payload)
+        with _database() as connection:
+            connection.execute(
+                "INSERT INTO images(path, time, task) VALUES (?, ?, ?) "
+                "ON CONFLICT(path) DO UPDATE SET time=excluded.time, task=excluded.task",
+                (_absolute_path(path), _now(True), row["id"]),
+            )
+    _write_atomic(target, json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+    with _database() as connection:
+        finished_at = _now(True)
+        connection.execute(
+            "UPDATE parsetasks SET finish = ?, finish_time = ?, last_use_time = ? WHERE id = ?",
+            (not cpu_recovery, None if cpu_recovery else finished_at, finished_at, row["id"]),
+        )
+    _progress(0.9)
 
 
 def _load_middle(sourcepath):
@@ -326,9 +396,9 @@ def do_task(sourcepath: str, targfile: str, option: str):
     middle_path, cached = _prepare_parse_task(str(sourcepath), option)
     logger.info("PDF cache %s for %s", "hit" if cached else "miss", sourcepath)
     _context.render_base = 0.0 if cached else 0.9
-    if not do_parse_pdf(str(sourcepath), option):
-        raise RuntimeError(f"PDF parsing failed: {sourcepath}")
+    do_parse_pdf(str(sourcepath), option)
     _check_stopping()
+    _progress(_context.render_base, "export")
     with _database() as connection:
         connection.execute(
             "UPDATE parsetasks SET last_use_time = ? WHERE sourcefile = ? AND option = ?",
@@ -344,14 +414,17 @@ def do_task(sourcepath: str, targfile: str, option: str):
 
 def _task_process_loop(connection, task_function):
     try:
+        ensure_output_streams()
         while True:
-            task_id, sourcepath, targfile, option, database_file, storage_dir = connection.recv()
+            task_id, sourcepath, targfile, option, database_file, storage_dir, cpu_recovery = connection.recv()
             parse_utilities.DATABASE_FILE = database_file
             parse_utilities.STORAGE_DIR = storage_dir
             parse_utilities.configure_logging()
             _context.task_id = task_id
             _context.progress = 0.0
+            _context.progress_stage = None
             _context.progress_pipe = connection
+            _context.cpu_recovery = cpu_recovery
             try:
                 logger.info("Parse task %s started: %s -> %s (%s)", task_id, sourcepath, targfile, option)
                 task_function(sourcepath, targfile, option)
@@ -364,6 +437,7 @@ def _task_process_loop(connection, task_function):
     except (EOFError, BrokenPipeError):
         return
     finally:
+        parse_utilities.close_logging()
         connection.close()
 
 
@@ -386,24 +460,38 @@ class _TaskProcess:
         finally:
             child_connection.close()
 
-    def run(self, task_id, sourcepath, targfile, option):
+    def run(self, task_id, sourcepath, targfile, option, *, cpu_recovery=False):
         self.connection.send((task_id, sourcepath, targfile, option,
-                              parse_utilities.DATABASE_FILE, parse_utilities.STORAGE_DIR))
+                              parse_utilities.DATABASE_FILE, parse_utilities.STORAGE_DIR, cpu_recovery))
+        stage = None
+        recovery_start = (getattr(_context, "progress", None) or 0.0) if cpu_recovery else 0.0
         while True:
             _check_stopping()
             if self.connection.poll(0.05):
                 try:
                     kind, value = self.connection.recv()
                 except EOFError as error:
-                    raise RuntimeError("Parse process exited before completing the task") from error
+                    raise self._exit_error(stage) from error
                 if kind == "progress":
-                    _progress(value)
+                    percentage, phase = value
+                    stage = phase or stage
+                    if cpu_recovery:
+                        _progress(recovery_start + (1 - recovery_start) * percentage, "cpu_recovery")
+                    else:
+                        _progress(percentage, phase)
                 elif kind == "complete":
                     return
                 elif kind == "error":
                     raise RuntimeError(f"Parse process failed:\n{value}")
             elif not self.process.is_alive():
-                raise RuntimeError(f"Parse process exited with code {self.process.exitcode}")
+                raise self._exit_error(stage)
+
+    def _exit_error(self, stage):
+        self.process.join(timeout=0.2)
+        code = self.process.exitcode
+        details = f" with code {code}" if code is not None else " before completing the task"
+        error = InferenceProcessExited if stage in {"prepare", "layout", "extract"} else RuntimeError
+        return error(f"Parse process exited{details}")
 
     def close(self):
         try:
@@ -427,12 +515,21 @@ def _run_task_process(sourcepath, targfile, option):
         _context.parse_process = worker
     try:
         worker.run(_context.task_id, sourcepath, targfile, option)
-    except BaseException:
+    except BaseException as error:
         # Only the child owns parser/model state; terminate it before touching its files.
         _context.parse_process = None
         worker.close()
         _check_stopping()
-        raise
+        if not isinstance(error, InferenceProcessExited):
+            raise
+        logger.warning("Inference process exited, retrying task %s with ONNX on CPU: %s",
+                       _context.task_id, error)
+        _progress(getattr(_context, "progress", None) or 0.0, "cpu_recovery")
+        recovery = _TaskProcess()
+        try:
+            recovery.run(_context.task_id, sourcepath, targfile, option, cpu_recovery=True)
+        finally:
+            recovery.close()
 
 
 def new_parse_task(content=None):
@@ -485,6 +582,7 @@ def _task_loop_with_process(restart_event=None):
                     task_id, row["sourcefile"], row["targfile"], row["option"])
         _context.task_id = task_id
         _context.progress = None
+        _context.progress_stage = None
         active_task = None
         try:
             with _database() as connection:
@@ -636,11 +734,14 @@ class WorkThreads:
     def stop(self):
         logger.info("Stopping work threads")
         request_stop()
-        for executor in (self.messages, self.tasks, self.cleaning):
-            if executor is not None:
-                executor.shutdown(wait=True, cancel_futures=True)
-        for future in self.futures:
-            future.result()
+        try:
+            for executor in (self.messages, self.tasks, self.cleaning):
+                if executor is not None:
+                    executor.shutdown(wait=True, cancel_futures=True)
+            for future in self.futures:
+                future.result()
+        finally:
+            parse_utilities.close_logging()
 
 
 def run_renderer(commands, queue_in, queue_out, clean_status=None, current_parse_tasks=None):

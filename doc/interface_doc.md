@@ -184,10 +184,12 @@ ParseTaskOption，取数据库中generatetasks表该任务行的option列值。
 
 **Content**
 
-一个结构体，包含一个字段：
+一个结构体，包含以下字段：
 ParseTaskId，目标任务的id，取数据库中generatetasks表该任务行的id列值。
 
 Progress，目标任务的进度百分比，完成记为1。
+
+Stage，可选的当前阶段，取值为 `prepare`、`rasterize`、`layout`、`extract`、`postprocess`、`export` 或 `cpu_recovery`。
 
 #### 功能
 

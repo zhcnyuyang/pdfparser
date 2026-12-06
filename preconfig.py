@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import logging
 import os
 import shutil
 import sqlite3
@@ -46,9 +47,8 @@ def _model_repos():
     from mineru.model.registry import (
         MINERU_2_5_PRO_2605_1_2B_GGUF,
         MINERU_4_MODELS_ONNX,
-        MINERU_4_MODELS_TORCH,
     )
-    return MINERU_4_MODELS_ONNX, MINERU_4_MODELS_TORCH, MINERU_2_5_PRO_2605_1_2B_GGUF
+    return MINERU_4_MODELS_ONNX, MINERU_2_5_PRO_2605_1_2B_GGUF
 
 
 def _read_config(root: Path) -> dict:
@@ -89,25 +89,16 @@ def _inspect_installation(value: str) -> tuple[Path, dict]:
     root = _directory(value)
     data = _read_config(root)
     base = _model_directory(root, data)
-    onnx, torch, gguf = _model_repos()
+    onnx, gguf = _model_repos()
     model = dict(data.get("model", {}))
-    backend = model.get("small_backend", "auto")
-    candidates = {"onnx": (onnx,), "torch": (torch,), "auto": (onnx, torch)}.get(backend, ())
-    if not any(_repo_ready(repo, base) for repo in candidates):
-        raise ValueError("未找到完整的 MinerU 4 小模型，请选择安装根目录或全新安装。")
-    # Pin auto to an installed backend, so GPU detection cannot select absent weights.
-    if backend == "auto" and not all(_repo_ready(repo, base) for repo in candidates):
-        model["small_backend"] = "onnx" if _repo_ready(onnx, base) else "torch"
+    if not _repo_ready(onnx, base):
+        raise ValueError("未找到完整的 MinerU 4 ONNX 小模型，请选择含 ONNX 模型的安装目录或全新安装。")
     vlm = dict(model.get("vlm") or {})
     if not vlm.get("server_url"):
-        engine = vlm.get("engine", "auto")
-        if engine in ("auto", "llama-cpp") and _repo_ready(gguf, base):
-            vlm["engine"] = "llama-cpp"
-        else:
-            from mineru.model.registry import MINERU_2_5_PRO_2605_1_2B
-            if engine not in ("vllm", "lmdeploy", "mlx") or not _repo_ready(MINERU_2_5_PRO_2605_1_2B, base):
-                raise ValueError("未找到完整的 MinerU VLM 模型，请先完成安装。")
-    model.update(base_dir=str(base), source="local", vlm=vlm)
+        if not _repo_ready(gguf, base):
+            raise ValueError("未找到完整的 MinerU GGUF 模型，请选择含 GGUF 模型的安装目录或全新安装。")
+        vlm["engine"] = "llama-cpp"
+    model.update(base_dir=str(base), source="local", small_backend="onnx", vlm=vlm)
     return root, model
 
 
@@ -122,7 +113,7 @@ def _activate(root: Path, model: dict | None = None) -> None:
         os.environ.pop("MINERU_CONFIG", None)
     os.environ["MINERU_MODEL_BASE_DIR"] = str(model["base_dir"])
     os.environ["MINERU_MODEL_SOURCE"] = "local"
-    os.environ["MINERU_MODEL_SMALL_BACKEND"] = model.get("small_backend", "auto")
+    os.environ["MINERU_MODEL_SMALL_BACKEND"] = "onnx"
     os.environ["MINERU_MODEL_VLM_ENGINE"] = model.get("vlm", {}).get("engine", "auto")
     # Validation may already have imported MinerU's shared configuration object.
     if "mineru.config" in sys.modules:
@@ -364,7 +355,7 @@ class PreconfigApi:
                 self._update(downloaded=sum(progress.values()), percent=min(99, int(sum(progress.values()) * 100 / max(total, 1))))
             self._check_cancelled()
             data = {"model": {"base_dir": str(root / "models"), "source": "local",
-                              "small_backend": "auto", "vlm": {"engine": "llama-cpp"}}}
+                              "small_backend": "onnx", "vlm": {"engine": "llama-cpp"}}}
             with NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, suffix=".yaml", delete=False) as stream:
                 temporary = Path(stream.name)
                 yaml.safe_dump(data, stream, allow_unicode=True)
@@ -407,15 +398,23 @@ def _serve_preconfig(environ, start_response):
 def ensure_configured() -> None:
     database = parse_utilities.DATABASE_FILE
     configured, storage = _configured_paths(database)
+    configuration_error = ""
     if configured is not None and storage is not None:
-        _storage_directory(storage)
-        _activate(Path(configured))
-        parse_utilities.apply_config()
-        return
+        try:
+            _storage_directory(storage)
+            _activate(Path(configured))
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            configuration_error = str(exc)
+            logging.getLogger(__name__).warning("Reopening setup for invalid configuration: %s", exc)
+        else:
+            parse_utilities.apply_config()
+            return
     page = FRONTPAGE_DIR / "preconfig.html"
     if not page.is_file():
         raise FileNotFoundError(f"Frontend page not found: {page}. Run npm run build in frontend/.")
     api = PreconfigApi(database)
+    if configuration_error:
+        api._update(phase="error", message="需要重新配置", error=configuration_error)
     api._window = webview.create_window("PDF Parser - 首次配置", _serve_preconfig, js_api=api,
                                        width=860, height=680, min_size=(560, 560))
     api._window.events.closing += api._on_closing

@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from mineru.parser import ParseResult, parse as parse_local
 from mineru.render import RenderFormat, render
 from pypdf import PdfReader
 
 from epub_navigation import repair_epub_navigation
+from inference_runtime import configure_inference_runtime
+
+if TYPE_CHECKING:
+    from mineru.parser import ParseResult
 
 
 MAX_PAGES = 600
@@ -43,6 +46,9 @@ def check_pdf(pdf_path: Path) -> int:
 
 
 def parse_pdf(pdf_path: Path, pages: str = "") -> ParseResult:
+    configure_inference_runtime()
+    from mineru.parser import parse as parse_local
+
     return parse_local(
         pdf_path,
         tier=MINERU_TIER,

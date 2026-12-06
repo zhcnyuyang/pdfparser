@@ -298,9 +298,9 @@ class WebApi:
             f"WHERE id IN ({','.join('?' for _ in active)}) ORDER BY id ASC",
             tuple(task["id"] for task in active),
         )
-        progress = {task["id"]: task["curprogress"] for task in active}
+        progress = {task["id"]: task for task in active}
         for row in rows:
-            row["curprogress"] = progress[row["id"]]
+            row.update(progress[row["id"]])
         return rows
 
     def get_config(self) -> dict | None:

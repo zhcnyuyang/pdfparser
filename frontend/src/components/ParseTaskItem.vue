@@ -22,6 +22,16 @@ const filename = computed(() => path.value.split(/[\\/]/).pop())
 const icon = computed(() => showSource.value ? pdfIcon : /\.md$/i.test(path.value) ? mdIcon : /\.epub$/i.test(path.value) ? epubIcon : fileIcon)
 const targetFormat = computed(() => task.value?.targetPath.match(/\.([^./\\]+)$/)?.[1].toUpperCase() ?? '')
 const progress = computed(() => Math.round(Math.min(1, Math.max(0, task.value?.progress ?? 0)) * 100))
+const stageLabels: Record<string, string> = {
+  prepare: '加载解析模型',
+  rasterize: '渲染 PDF 页面',
+  layout: '识别页面版面',
+  extract: '提取页面内容',
+  postprocess: '整理解析结果',
+  export: '生成输出文件',
+  cpu_recovery: 'CPU 兼容解析',
+}
+const stageLabel = computed(() => stageLabels[task.value?.stage ?? ''] ?? '解析中')
 const showInfo = ref(false)
 const busy = ref(false)
 const stopping = ref(false)
@@ -72,7 +82,7 @@ async function stopTask() {
           <a v-if="status === 'done'" href="#" class="task-file-link text-truncate d-block flex-grow-1" :title="path" :aria-disabled="busy" @click.prevent="!busy && run(openFile)">{{ filename }}</a>
           <div v-else class="task-filename text-truncate flex-grow-1" :title="path">{{ filename }}</div>
           <span v-if="status === 'doing'" class="small text-secondary d-inline-flex align-items-center gap-1 flex-shrink-0" role="status">
-            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>解析中
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ stageLabel }}
           </span>
         </div>
         <div class="small text-secondary d-flex flex-wrap gap-2 align-items-center mt-1">

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from multiprocessing import Array, Queue
-from ctypes import Structure, c_double, c_longlong
+from ctypes import Structure, c_char, c_double, c_longlong
 from dataclasses import dataclass, field
 import os
 import logging
@@ -51,11 +51,17 @@ class _DailyFileHandler(logging.FileHandler):
             super().emit(record)
 
 
-def configure_logging():
+def close_logging() -> None:
     logger = logging.getLogger("workthread")
     for handler in logger.handlers[:]:
-        logger.removeHandler(handler)
-        handler.close()
+        if isinstance(handler, _DailyFileHandler):
+            logger.removeHandler(handler)
+            handler.close()
+
+
+def configure_logging():
+    close_logging()
+    logger = logging.getLogger("workthread")
     logger.disabled = not LOG_ENABLED
     if LOG_ENABLED:
         logger.setLevel(logging.INFO)
@@ -78,7 +84,7 @@ TaskLeft = False
 Cleaning = False
 
 class _SharedParseTask(Structure):
-    _fields_ = [("id", c_longlong), ("progress", c_double)]
+    _fields_ = [("id", c_longlong), ("progress", c_double), ("stage", c_char * 20)]
 
 
 @dataclass
@@ -110,9 +116,10 @@ class CurrentParseTasks:
             self.tasks.append(task)
             slot.id = task_id
             slot.progress = 0.0
+            slot.stage = b""
             return task
 
-    def update_progress(self, task_id: int, progress: float) -> None:
+    def update_progress(self, task_id: int, progress: float, stage: str | None = None) -> None:
         with self._shared.get_lock():
             for task in self.tasks:
                 if task.id == task_id:
@@ -121,6 +128,8 @@ class CurrentParseTasks:
             for slot in self._shared:
                 if slot.id == task_id:
                     slot.progress = progress
+                    if stage is not None:
+                        slot.stage = stage.encode("ascii")
                     break
 
     def get(self, task_id: int) -> ActiveParseTask | None:
@@ -138,8 +147,11 @@ class CurrentParseTasks:
 
     def snapshot(self) -> list[dict]:
         with self._shared.get_lock():
-            return [{"id": slot.id, "curprogress": slot.progress}
-                    for slot in self._shared if slot.id != 0]
+            return [
+                {"id": slot.id, "curprogress": slot.progress,
+                 **({"stage": slot.stage.decode("ascii")} if slot.stage else {})}
+                for slot in self._shared if slot.id != 0
+            ]
 
 
 current_parse_tasks = CurrentParseTasks()
