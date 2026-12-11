@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { filterSupportedFiles, newTaskFormatSupport } from '../api/ApiFormat.ts'
+import { filterSupportedFiles, newTaskFormatSupport, parseOutputFormats } from '../api/ApiFormat.ts'
 import { getBridge } from '../api/bridge'
 
 type LocalFile = File & {
@@ -8,11 +8,14 @@ type LocalFile = File & {
   pywebviewFullPath?: string
 }
 
+type OutputFormat = typeof parseOutputFormats[number]
+type OutputSelection = OutputFormat & { enabled: boolean; directory: string }
+
 export type CreateParseTaskResult = {
   files: string[]
   option: string
   outputs: Array<{
-    extension: 'epub' | 'md'
+    extension: OutputFormat['extension']
     directory: string
   }>
 }
@@ -30,10 +33,11 @@ const emit = defineEmits<{
 const dialog = ref<HTMLDialogElement>()
 const files = ref<string[]>([])
 const option = ref(props.defaultOption === 'advanced' ? 'advanced' : 'standard')
-const epubEnabled = ref(false)
-const markdownEnabled = ref(false)
-const epubDirectory = ref('')
-const markdownDirectory = ref('')
+const outputFormats = ref<OutputSelection[]>(parseOutputFormats.map(format => ({
+  ...format,
+  enabled: false,
+  directory: '',
+})))
 const dragging = ref(false)
 const waitingForPaths = ref(false)
 const dropError = ref('')
@@ -47,12 +51,11 @@ const assetIcons = import.meta.glob('../assets/*.svg', {
   query: '?url'
 }) as Record<string, string>
 
-const canConfirm = computed(() => {
-  if (directoryLoading.value || waitingForPaths.value) return false
-  if (!files.value.length || (!epubEnabled.value && !markdownEnabled.value)) return false
-  if (epubEnabled.value && !epubDirectory.value.trim()) return false
-  return !markdownEnabled.value || Boolean(markdownDirectory.value.trim())
-})
+const enabledOutputs = computed(() => outputFormats.value.filter(format => format.enabled))
+const canConfirm = computed(() =>
+  !directoryLoading.value && !waitingForPaths.value && files.value.length > 0 &&
+  enabledOutputs.value.length > 0 && enabledOutputs.value.every(format => format.directory.trim()),
+)
 
 function extensionOf(path: string): string {
   return path.split('.').pop()?.toLowerCase() ?? ''
@@ -85,17 +88,13 @@ async function chooseFiles() {
   if (selectedFiles) addPaths(selectedFiles)
 }
 
-async function browseDirectory(target: 'epub' | 'md') {
+async function browseDirectory(output: OutputSelection) {
   if (directoryLoading.value) return
   directoryLoading.value = true
   directoryError.value = ''
   try {
-    const current = target === 'epub' ? epubDirectory.value.trim() : markdownDirectory.value.trim()
-    const selected = await getBridge().select_directory(current)
-    if (selected) {
-      if (target === 'epub') epubDirectory.value = selected
-      else markdownDirectory.value = selected
-    }
+    const selected = await getBridge().select_directory(output.directory.trim())
+    if (selected) output.directory = selected
   } catch (cause) {
     directoryError.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
@@ -152,9 +151,10 @@ function cancel() {
 
 function confirm() {
   if (!canConfirm.value) return
-  const outputs: CreateParseTaskResult['outputs'] = []
-  if (epubEnabled.value) outputs.push({ extension: 'epub', directory: epubDirectory.value.trim() })
-  if (markdownEnabled.value) outputs.push({ extension: 'md', directory: markdownDirectory.value.trim() })
+  const outputs = enabledOutputs.value.map(({ extension, directory }) => ({
+    extension,
+    directory: directory.trim(),
+  }))
   dialog.value?.close()
   emit('confirm', { files: [...files.value], option: option.value, outputs })
 }
@@ -235,40 +235,22 @@ onUnmounted(() => {
 
         <fieldset class="mt-4">
           <legend class="h6">输出格式</legend>
-          <div class="output-row">
+          <div v-for="output in outputFormats" :key="output.extension" class="output-row">
             <label class="form-check output-format">
-              <input v-model="epubEnabled" class="form-check-input" type="checkbox" />
-              <span class="form-check-label">epub</span>
+              <input v-model="output.enabled" class="form-check-input" type="checkbox" />
+              <span class="form-check-label">{{ output.label }}</span>
             </label>
             <div class="input-group">
               <input
-                v-model="epubDirectory"
+                v-model="output.directory"
                 class="form-control"
                 type="text"
                 placeholder="输出目录"
-                aria-label="EPUB 输出目录"
-                :disabled="!epubEnabled"
-                :required="epubEnabled"
+                :aria-label="`${output.label} 输出目录`"
+                :disabled="!output.enabled"
+                :required="output.enabled"
               />
-              <button class="btn btn-outline-secondary" type="button" :disabled="!epubEnabled || directoryLoading" @click="browseDirectory('epub')">浏览</button>
-            </div>
-          </div>
-          <div class="output-row mt-2">
-            <label class="form-check output-format">
-              <input v-model="markdownEnabled" class="form-check-input" type="checkbox" />
-              <span class="form-check-label">markdown</span>
-            </label>
-            <div class="input-group">
-              <input
-                v-model="markdownDirectory"
-                class="form-control"
-                type="text"
-                placeholder="输出目录"
-                aria-label="Markdown 输出目录"
-                :disabled="!markdownEnabled"
-                :required="markdownEnabled"
-              />
-              <button class="btn btn-outline-secondary" type="button" :disabled="!markdownEnabled || directoryLoading" @click="browseDirectory('md')">浏览</button>
+              <button class="btn btn-outline-secondary" type="button" :disabled="!output.enabled || directoryLoading" @click="browseDirectory(output)">浏览</button>
             </div>
           </div>
           <div v-if="directoryError" class="alert alert-danger small mt-2 mb-0" role="alert">{{ directoryError }}</div>
@@ -355,6 +337,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.output-row + .output-row {
+  margin-top: 0.5rem;
 }
 
 .output-format {

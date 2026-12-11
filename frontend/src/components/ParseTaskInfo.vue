@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { Task } from '../stores/taskstore'
 import { parseTaskModify } from '../api/taskapi'
 import { getBridge } from '../api/bridge'
+import { parseOutputFormats } from '../api/ApiFormat'
 
 const props = defineProps<{ task: Task; status: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -30,8 +31,9 @@ async function browse() {
 
 async function confirm() {
   if (!editable.value) return emit('close')
-  if (!/\.(md|epub)$/i.test(targetPath.value)) {
-    error.value = '请选择 .md 或 .epub 格式的目标文件。'
+  const target = targetPath.value.toLowerCase()
+  if (!parseOutputFormats.some(({ extension }) => target.endsWith(`.${extension}`))) {
+    error.value = '请选择 .md、.epub 或 .docx 格式的目标文件。'
     return
   }
   busy.value = true

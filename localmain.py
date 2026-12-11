@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 MAX_PAGES = 600
 MAX_FILE_SIZE = 200 * 1024 * 1024  # 200 MB
 MINERU_TIER = "standard"
-OutputFormat = Literal["epub", "md", "both"]
+OutputFormat = Literal["epub", "md", "docx", "both"]
 
 
 def check_pdf(pdf_path: Path) -> int:
@@ -76,6 +76,12 @@ def render_markdown(result: ParseResult, md_path: Path) -> None:
     md_path.write_text(result.markdown(), encoding="utf-8", errors="replace")
 
 
+def render_docx(result: ParseResult, docx_path: Path) -> None:
+    docx_bytes = render(result.middle_json, RenderFormat.DOCX)
+    docx_path.parent.mkdir(parents=True, exist_ok=True)
+    docx_path.write_bytes(docx_bytes)
+
+
 def convert_pdf(
     pdf_path: str | Path,
     output_path: str | Path | None = None,
@@ -83,7 +89,7 @@ def convert_pdf(
     pages: str = "",
     output_format: OutputFormat = "epub",
 ) -> tuple[Path, ...]:
-    if output_format not in ("epub", "md", "both"):
+    if output_format not in ("epub", "md", "docx", "both"):
         raise ValueError(f"不支持的输出格式：{output_format}")
 
     pdf_path = Path(pdf_path).expanduser()
@@ -114,6 +120,12 @@ def convert_pdf(
         render_markdown(result, md_path)
         outputs.append(md_path)
 
+    if output_format == "docx":
+        docx_path = output_base.with_suffix(".docx")
+        print("生成 DOCX...")
+        render_docx(result, docx_path)
+        outputs.append(docx_path)
+
     for path in outputs:
         print(f"完成：{path}")
     return tuple(outputs)
@@ -137,9 +149,18 @@ def convert_pdf_to_markdown(
     return convert_pdf(pdf_path, output_path, pages=pages, output_format="md")[0]
 
 
+def convert_pdf_to_docx(
+    pdf_path: str | Path,
+    output_path: str | Path | None = None,
+    *,
+    pages: str = "",
+) -> Path:
+    return convert_pdf(pdf_path, output_path, pages=pages, output_format="docx")[0]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="使用本地 MinerU standard 模式将 PDF 转换为 EPUB、Markdown 或两者"
+        description="使用本地 MinerU standard 模式将 PDF 转换为 EPUB、Markdown 或 DOCX"
     )
     parser.add_argument("pdf", help="输入 PDF 文件")
     parser.add_argument(
@@ -148,7 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-f",
         "--format",
-        choices=("epub", "md", "both"),
+        choices=("epub", "md", "docx", "both"),
         default="epub",
         help="输出格式；both 同时生成同名 EPUB 和 Markdown（默认：epub）",
     )

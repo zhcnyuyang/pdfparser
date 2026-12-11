@@ -25,6 +25,12 @@ export interface ApiParseTaskInput {
 
 export const newTaskFormatSupport: string[] = ['pdf'];
 
+export const parseOutputFormats = [
+    { extension: 'epub', label: 'EPUB' },
+    { extension: 'md', label: 'Markdown' },
+    { extension: 'docx', label: 'DOCX' },
+] as const;
+
 export function filterSupportedFiles(inputFilePaths: string[]): string[] {
     // Filter the input file paths to only include supported formats
     return inputFilePaths.filter(filePath => {

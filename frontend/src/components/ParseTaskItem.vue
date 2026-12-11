@@ -76,7 +76,8 @@ async function stopTask() {
 <template>
   <div v-if="task" class="normalcard container-fluid taskcard rounded-0 shadow-sm border">
     <div class="d-flex align-items-center gap-3 p-2">
-      <img :src="icon" alt="" width="42" height="48" />
+      <i v-if="!showSource && targetFormat === 'DOCX'" class="bi bi-file-earmark-word word-icon text-primary flex-shrink-0" aria-hidden="true"></i>
+      <img v-else :src="icon" alt="" width="42" height="48" />
       <div class="task-main flex-grow-1">
         <div class="d-flex align-items-center gap-2">
           <a v-if="status === 'done'" href="#" class="task-file-link text-truncate d-block flex-grow-1" :title="path" :aria-disabled="busy" @click.prevent="!busy && run(openFile)">{{ filename }}</a>
@@ -119,6 +120,7 @@ async function stopTask() {
 <style scoped>
 @import "../styles/commonstyle.sass";
 .task-main { min-width: 0; }
+.word-icon { width: 42px; height: 48px; font-size: 40px; line-height: 48px; text-align: center; }
 .task-filename { min-width: 0; }
 .task-file-link { color: inherit; text-decoration: none; }
 .task-file-link:hover,

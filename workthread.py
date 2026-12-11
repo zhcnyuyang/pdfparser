@@ -328,6 +328,24 @@ def render_epub(sourcepath: str, targfile: str, pdf_path: str | None = None):
     _render_progress(1.0)
 
 
+def render_docx(sourcepath: str, targfile: str):
+    from mineru.render import DocxRenderOptions, RenderFormat, render
+
+    _check_stopping()
+    middle = _load_middle(sourcepath)
+    _render_progress(0.1)
+    cache_dir = Path(sourcepath).parent
+
+    def resolve(name):
+        _check_stopping()
+        return _asset_path(cache_dir, name).read_bytes()
+
+    output = render(middle, RenderFormat.DOCX, options=DocxRenderOptions(asset_resolver=resolve))
+    _render_progress(0.9)
+    _write_atomic(Path(targfile), output)
+    _render_progress(1.0)
+
+
 def render_md(sourcepath: str, targfile: str):
     from mineru.parser import ParseResult
     from mineru.render import RenderFormat, render
@@ -391,7 +409,7 @@ def do_task(sourcepath: str, targfile: str, option: str):
     if option not in ("standard", "advanced"):
         raise ValueError(f"Unsupported parse option: {option}")
     suffix = Path(targfile).suffix.lower()
-    if suffix not in (".md", ".epub"):
+    if suffix not in (".md", ".epub", ".docx"):
         raise ValueError(f"Unsupported output format: {suffix}")
     middle_path, cached = _prepare_parse_task(str(sourcepath), option)
     logger.info("PDF cache %s for %s", "hit" if cached else "miss", sourcepath)
@@ -407,6 +425,9 @@ def do_task(sourcepath: str, targfile: str, option: str):
     if suffix == ".epub":
         logger.info("Rendering EPUB: %s", targfile)
         render_epub(middle_path, targfile, sourcepath)
+    elif suffix == ".docx":
+        logger.info("Rendering DOCX: %s", targfile)
+        render_docx(middle_path, targfile)
     else:
         logger.info("Rendering Markdown: %s", targfile)
         render_md(middle_path, targfile)

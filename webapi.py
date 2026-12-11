@@ -105,13 +105,13 @@ class WebApi:
             webview.FileDialog.SAVE,
             directory=str(target.parent),
             save_filename=target.name,
-            file_types=("Markdown (*.md)", "EPUB (*.epub)"),
+            file_types=("Markdown (*.md)", "EPUB (*.epub)", "Word (*.docx)"),
         )
         if not selected:
             return None
         result = Path(selected[0])
-        if result.suffix.lower() not in (".md", ".epub"):
-            raise ValueError("请选择 .md 或 .epub 格式的目标文件。")
+        if result.suffix.lower() not in (".md", ".epub", ".docx"):
+            raise ValueError("请选择 .md、.epub 或 .docx 格式的目标文件。")
         return str(result.resolve())
 
     def open_target_directory(self, path: str) -> None:
