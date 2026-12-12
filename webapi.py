@@ -176,16 +176,23 @@ class WebApi:
                 "folders": sorted(folders, key=lambda item: item["name"].casefold())}
 
     def parse_task_new(self, tasks: list[dict]) -> None:
+        import sqlite3
+
         parameters = [
             (task["sourcefile"], task["targetfile"], task["option"])
             for task in tasks
         ]
-        rows = self._execute(
-            "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
-            "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
-            parameters,
-            many=True,
-        )
+        try:
+            rows = self._execute(
+                "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
+                "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
+                parameters,
+                many=True,
+            )
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise ValueError("已有任务使用相同的导出路径，请修改导出文件名或输出目录。") from error
+            raise
         self._notify_frontend("ParseTaskCreated", [{
             "ParseTaskId": row["id"],
             "ParseTaskSourceFile": row["sourcefile"],

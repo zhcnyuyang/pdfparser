@@ -140,27 +140,29 @@ export function parseTaskMore(id: number): Promise<number> {
 
 function openCreateTaskDialog(
     initialFiles: string[],
-    defaultOption: string
-): Promise<CreateParseTaskResult | null> {
+    defaultOption: string,
+    submit: (result: CreateParseTaskResult) => Promise<void>
+): Promise<boolean> {
     return new Promise(resolve => {
         const host = document.createElement('div')
         document.body.appendChild(host)
 
         let closed = false
-        const finish = (result: CreateParseTaskResult | null) => {
+        const finish = (created: boolean) => {
             if (closed) return
             closed = true
             app.unmount()
             host.remove()
-            resolve(result)
+            resolve(created)
         }
 
         const app = createApp({
             render: () => h(CreateParseTask, {
                 initialFiles,
                 defaultOption,
-                onConfirm: (result: CreateParseTaskResult) => finish(result),
-                onCancel: () => finish(null)
+                submit,
+                onConfirm: () => finish(true),
+                onCancel: () => finish(false)
             })
         })
         app.mount(host)
@@ -171,26 +173,23 @@ export async function createTask(inputFilePaths: string[]): Promise<void> {
     // Filter the input file paths to only include supported formats
     const supportedFiles:string[] = filterSupportedFiles(inputFilePaths);
     const configStore = useConfigStore()
-    const result = await openCreateTaskDialog(supportedFiles, configStore.getConfig.option)
-    if (!result) return
+    const created = await openCreateTaskDialog(supportedFiles, configStore.getConfig.option, result => {
+        const tasks: TaskFrontInput[] = result.files.flatMap(file =>
+            result.outputs.map(output => ({
+                sourcefile: file.path,
+                targetfile: joinOutputPath(output.directory, file.outputName, output.extension),
+                option: result.option
+            }))
+        )
+        return getBridge().parse_task_new(tasks)
+    })
+    if (!created) return
 
-    const tasks: TaskFrontInput[] = result.files.flatMap(sourcePath =>
-        result.outputs.map(output => ({
-            sourcefile: sourcePath,
-            targetfile: joinOutputPath(output.directory, sourcePath, output.extension),
-            option: result.option
-        }))
-    )
-
-    await getBridge().parse_task_new(tasks)
     const { default: router } = await import('../router')
     await router.push('/parsedoing')
 }
 
-function joinOutputPath(directory: string, sourcePath: string, extension: string): string {
-    const sourceName = sourcePath.split(/[\\/]/).pop() ?? sourcePath
-    const lastDot = sourceName.lastIndexOf('.')
-    const baseName = lastDot > 0 ? sourceName.slice(0, lastDot) : sourceName
+function joinOutputPath(directory: string, baseName: string, extension: string): string {
     const separator = directory.includes('\\') ? '\\' : '/'
     return `${directory.replace(/[\\/]+$/, '')}${separator}${baseName}.${extension}`
 }

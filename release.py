@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,7 @@ from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parent
+RELEASES_DIR = ROOT / "dist"
 
 
 @dataclass(frozen=True)
@@ -21,16 +23,19 @@ class ReleaseMetadata:
     def windows_basename(self) -> str:
         return f"PDFParser_{self.version.replace('.', '_')}win64"
 
-    def write_nsis_include(self, path: Path) -> None:
+    def write_nsis_include(self, path: Path, release_dir: Path | None = None) -> None:
         publisher = self.publisher.replace("$", "$$").replace('"', '$\\"')
         file_version = ".".join(map(str, self.windows_version))
-        path.write_text(
+        definitions = (
             f'!define APP_VERSION "{self.version}"\n'
             f'!define FILE_VERSION "{file_version}"\n'
             f'!define APP_PUBLISHER "{publisher}"\n'
-            f'!define RELEASE_BASENAME "{self.windows_basename}"\n',
-            encoding="utf-8-sig",
+            f'!define RELEASE_BASENAME "{self.windows_basename}"\n'
         )
+        if release_dir is not None:
+            directory = str(release_dir).replace("$", "$$").replace('"', '$\\"')
+            definitions += f'!ifndef RELEASE_DIR\n  !define RELEASE_DIR "{directory}"\n!endif\n'
+        path.write_text(definitions, encoding="utf-8-sig")
 
 
 def read_release_metadata(root: Path = ROOT) -> ReleaseMetadata:
@@ -52,6 +57,36 @@ def read_release_metadata(root: Path = ROOT) -> ReleaseMetadata:
     return ReleaseMetadata(version, publisher, windows_version)
 
 
+def record_release(source: Path, metadata: ReleaseMetadata) -> None:
+    releases = source.parent.parent
+    record = {
+        "directory": source.parent.name,
+        "version": metadata.version,
+        "publisher": metadata.publisher,
+        "windows_version": metadata.windows_version,
+    }
+    with NamedTemporaryFile(prefix="current-", suffix=".tmp", dir=releases, delete=False) as staging:
+        staged = Path(staging.name)
+    try:
+        staged.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+        staged.replace(releases / "current-release.json")
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def current_release(root: Path = ROOT) -> tuple[Path, ReleaseMetadata]:
+    releases = root / RELEASES_DIR.name
+    try:
+        record = json.loads((releases / "current-release.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return root / "PDFParser", read_release_metadata(root)
+    directory = record["directory"]
+    if Path(directory).name != directory or directory in {"", ".", ".."}:
+        raise ValueError("Invalid directory in the current release record.")
+    metadata = ReleaseMetadata(record["version"], record["publisher"], tuple(record["windows_version"]))
+    return releases / directory / "PdfParser", metadata
+
+
 def archive_release(source: Path, destination: Path, metadata: ReleaseMetadata) -> Path:
     if not (source / "PdfParser.exe").is_file():
         raise FileNotFoundError(f"Build PDF Parser first. Missing executable in {source}")
@@ -61,9 +96,10 @@ def archive_release(source: Path, destination: Path, metadata: ReleaseMetadata) 
         staged = Path(staging.name)
     try:
         with ZipFile(staged, "w", ZIP_DEFLATED, compresslevel=3) as package:
-            package.write(source, source.name)
+            bundle_name = "PDFParser" if source.name == "PdfParser" else source.name
+            package.write(source, bundle_name)
             for path in sorted(source.rglob("*")):
-                package.write(path, path.relative_to(source.parent))
+                package.write(path, Path(bundle_name) / path.relative_to(source))
         with ZipFile(staged) as package:
             if invalid := package.testzip():
                 raise OSError(f"ZIP verification failed for {invalid}")
@@ -77,7 +113,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Create a Windows ZIP from the built PDFParser directory.")
     parser.add_argument("destination", nargs="?", type=Path, default=ROOT / "build", help="ZIP output directory")
     args = parser.parse_args()
-    print(archive_release(ROOT / "PDFParser", args.destination, read_release_metadata()))
+    source, metadata = current_release()
+    print(archive_release(source, args.destination, metadata))
 
 
 if __name__ == "__main__":

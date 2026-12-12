@@ -1,5 +1,7 @@
 /.idea/
 /build/dist-previous*/
+/build/release-*/
+/build/pyinstaller/
 /dist/
 /PDFParser/
 /setup/

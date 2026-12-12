@@ -1,12 +1,12 @@
 VSVersionInfo(
-    ffi=FixedFileInfo(filevers=(0, 76, 0, 0), prodvers=(0, 76, 0, 0),
+    ffi=FixedFileInfo(filevers=(0, 78, 0, 0), prodvers=(0, 78, 0, 0),
                       mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)),
     kids=[StringFileInfo([StringTable('040904b0', [
         StringStruct('CompanyName', 'zhcnyuyang'),
         StringStruct('FileDescription', 'PDF Parser'),
-        StringStruct('FileVersion', '0.76'),
+        StringStruct('FileVersion', '0.78'),
         StringStruct('OriginalFilename', 'PdfParser.exe'),
         StringStruct('ProductName', 'PDF Parser'),
-        StringStruct('ProductVersion', '0.76'),
+        StringStruct('ProductVersion', '0.78'),
     ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])],
 )

@@ -39,7 +39,7 @@ uv run --locked --group build python build.py
 
 `build.py` 先通过 Vite 将 Vue 前端编译到 `frontpage/`，再以 `mainframe.py` 为入口，调用 PyInstaller 的 `--onedir --windowed` 模式生成桌面程序。PyInstaller 将 Python 运行时、第三方依赖、前端页面和图标收集到发布目录。脚本随后复制 `files/` 中的初始资源和 SQLite 建表脚本，跳过运行时数据库及日志。MinerU 模型通过首次配置下载或从已有安装目录加载。
 
-生成的可执行文件位于项目根目录下的 **`PDFParser/PdfParser.exe`**。运行时双击该文件。分发时请保留完整的 `PDFParser/` 目录及其结构。
+每次构建在 `dist/` 下生成一个独立的版本目录，命令会打印新版 **`PDFParser/PdfParser.exe`** 的完整路径。运行时双击该文件。分发时请保留所选版本的完整 `PDFParser/` 目录及其结构。
 
 ```text
 PDFParser/
@@ -48,7 +48,7 @@ PDFParser/
 └── files/        初始资源及数据库结构脚本
 ```
 
-发布版本和发布者分别由 `pyproject.toml` 中的 `[project].version` 和 `[tool.pdfparser].publisher` 管理。构建完成后，运行 `python release.py` 在 `build/` 生成 ZIP，也可以传入输出目录。创建 `setup/` 后，运行 `makensis PDFParser.nsi` 生成安装包。两个文件名均由发布版本生成。
+发布版本和发布者分别由 `pyproject.toml` 中的 `[project].version` 和 `[tool.pdfparser].publisher` 管理。构建完成后，运行 `python release.py` 会把最新构建打成 ZIP，默认输出到 `build/`，也可以传入输出目录。构建时给 `build.py` 加上 `--windows` 会在 `setup/` 生成安装包。也可以创建 `setup/` 后运行 `makensis PDFParser.nsi`，用已完成的构建生成安装包。两个文件名均由发布版本生成。安装向导默认使用 `%LOCALAPPDATA%\Programs\PDF Parser`，也可以选择其他安装目录。升级时会先卸载当前用户已登记的旧版本。
 
 ### Windows 推理加速
 
@@ -70,7 +70,7 @@ CUDA 和 cuDNN 运行库可由系统安装，也可放在 `PdfParser.exe` 旁的
 
 ### 4.1 添加任务
 
-点击左侧「新建任务」或首页「添加任务」，在弹窗中选择一个或多个 PDF。也可以将 PDF 拖到首页的添加区域或「进行中（文档解析）」页面。选择 `standard` 或 `advanced` 解析档位，勾选所需的 EPUB、Markdown 或 DOCX 格式，为每种选中的格式指定输出目录，再点击「确定」。输出文件以原 PDF 命名，扩展名分别为 `.epub`、`.md` 和 `.docx`。
+点击左侧「新建任务」或首页「添加任务」，在弹窗中选择一个或多个 PDF。也可以将 PDF 拖到首页的添加区域或「进行中（文档解析）」页面。每份 PDF 可单独修改导出文件名，默认与原 PDF 同名。选择 `standard` 或 `advanced` 解析档位，勾选所需的 EPUB、Markdown 或 DOCX 格式，为每种选中的格式指定输出目录，再点击「确定」。扩展名根据所选格式添加。
 
 每份 PDF 的每种输出格式各生成一条任务。前端通过 pywebview 调用 Python 接口，将任务以 `waiting` 状态写入 SQLite 的 `generatetasks` 表，并通知后台开始处理。后台按任务 ID 顺序执行，回传当前解析阶段、版面识别和内容提取的实时进度以及完成状态。同一份 PDF 使用相同档位时，多种输出可以复用已经完成的解析缓存。
 

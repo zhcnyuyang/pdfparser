@@ -10,9 +10,10 @@ type LocalFile = File & {
 
 type OutputFormat = typeof parseOutputFormats[number]
 type OutputSelection = OutputFormat & { enabled: boolean; directory: string }
+type PendingFile = { path: string; outputName: string }
 
 export type CreateParseTaskResult = {
-  files: string[]
+  files: PendingFile[]
   option: string
   outputs: Array<{
     extension: OutputFormat['extension']
@@ -23,15 +24,16 @@ export type CreateParseTaskResult = {
 const props = defineProps<{
   initialFiles: string[]
   defaultOption: string
+  submit: (result: CreateParseTaskResult) => Promise<void>
 }>()
 
 const emit = defineEmits<{
-  confirm: [result: CreateParseTaskResult]
+  confirm: []
   cancel: []
 }>()
 
 const dialog = ref<HTMLDialogElement>()
-const files = ref<string[]>([])
+const files = ref<PendingFile[]>([])
 const option = ref(props.defaultOption === 'advanced' ? 'advanced' : 'standard')
 const outputFormats = ref<OutputSelection[]>(parseOutputFormats.map(format => ({
   ...format,
@@ -43,6 +45,8 @@ const waitingForPaths = ref(false)
 const dropError = ref('')
 const directoryLoading = ref(false)
 const directoryError = ref('')
+const submitting = ref(false)
+const submissionError = ref('')
 let dropTimeout: number | undefined
 
 const assetIcons = import.meta.glob('../assets/*.svg', {
@@ -52,8 +56,24 @@ const assetIcons = import.meta.glob('../assets/*.svg', {
 }) as Record<string, string>
 
 const enabledOutputs = computed(() => outputFormats.value.filter(format => format.enabled))
+const nameErrors = computed(() => {
+  const counts = new Map<string, number>()
+  for (const { outputName } of files.value) {
+    const key = outputName.toLowerCase()
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return files.value.map(({ outputName }) => {
+    if (!outputName.trim()) return '请输入导出文件名。'
+    if (/[<>:"/\\|?*\u0000-\u001f]/.test(outputName) || /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(outputName)) {
+      return '此文件名包含 Windows 不支持的字符或保留名称。'
+    }
+    if ((counts.get(outputName.toLowerCase()) ?? 0) > 1) return '同一批任务的导出文件名不能重复。'
+    return ''
+  })
+})
 const canConfirm = computed(() =>
-  !directoryLoading.value && !waitingForPaths.value && files.value.length > 0 &&
+  !submitting.value && !directoryLoading.value && !waitingForPaths.value && files.value.length > 0 &&
+  nameErrors.value.every(error => !error) &&
   enabledOutputs.value.length > 0 && enabledOutputs.value.every(format => format.directory.trim()),
 )
 
@@ -75,7 +95,13 @@ function isAbsolutePath(path: string): boolean {
 
 function addPaths(paths: string[]) {
   const supported = filterSupportedFiles(paths.filter(isAbsolutePath))
-  files.value = [...new Set([...files.value, ...supported])]
+  const existingPaths = new Set(files.value.map(file => file.path))
+  for (const path of new Set(supported)) {
+    if (existingPaths.has(path)) continue
+    const name = fileNameOf(path)
+    const lastDot = name.lastIndexOf('.')
+    files.value.push({ path, outputName: lastDot > 0 ? name.slice(0, lastDot) : name })
+  }
 }
 
 function pathOf(file: File): string {
@@ -141,22 +167,32 @@ function receiveDroppedPaths(event: Event) {
 }
 
 function removeFile(path: string) {
-  files.value = files.value.filter(item => item !== path)
+  files.value = files.value.filter(file => file.path !== path)
 }
 
 function cancel() {
+  if (submitting.value) return
   dialog.value?.close()
   emit('cancel')
 }
 
-function confirm() {
+async function confirm() {
   if (!canConfirm.value) return
   const outputs = enabledOutputs.value.map(({ extension, directory }) => ({
     extension,
     directory: directory.trim(),
   }))
-  dialog.value?.close()
-  emit('confirm', { files: [...files.value], option: option.value, outputs })
+  submitting.value = true
+  submissionError.value = ''
+  try {
+    await props.submit({ files: files.value, option: option.value, outputs })
+    dialog.value?.close()
+    emit('confirm')
+  } catch (cause) {
+    submissionError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    submitting.value = false
+  }
 }
 
 onMounted(async () => {
@@ -182,10 +218,10 @@ onUnmounted(() => {
     <form class="modal-content" @submit.prevent="confirm">
       <div class="modal-header">
         <h2 id="create-task-title" class="modal-title fs-5">新建解析任务</h2>
-        <button class="btn-close" type="button" aria-label="关闭" @click="cancel"></button>
+        <button class="btn-close" type="button" aria-label="关闭" :disabled="submitting" @click="cancel"></button>
       </div>
 
-      <div class="modal-body">
+      <div class="modal-body" :inert="submitting">
         <section>
           <div class="d-flex align-items-center mb-2">
             <h3 class="h6 mb-0">待解析文件</h3>
@@ -202,19 +238,35 @@ onUnmounted(() => {
             @dragleave.prevent="dragging = false"
             @drop.prevent="addDroppedFiles"
           >
-            <div v-for="file in files" :key="file" class="file-row">
-              <img :src="iconOf(file)" width="30" height="30" alt="" />
+            <div v-for="(file, index) in files" :key="file.path" class="file-row">
+              <img :src="iconOf(file.path)" width="30" height="30" alt="" />
               <div class="file-info">
-                <div class="file-name">{{ fileNameOf(file) }}</div>
-                <div class="small text-secondary file-path">{{ file }}</div>
+                <div class="file-name">{{ fileNameOf(file.path) }}</div>
+                <div class="small text-secondary file-path">{{ file.path }}</div>
+                <div class="input-group input-group-sm mt-1">
+                  <label class="input-group-text" :for="`export-name-${index}`">导出文件名</label>
+                  <input
+                    :id="`export-name-${index}`"
+                    v-model="file.outputName"
+                    class="form-control"
+                    :class="{ 'is-invalid': nameErrors[index] }"
+                    :aria-label="`${fileNameOf(file.path)} 的导出文件名（不含扩展名）`"
+                    :aria-invalid="Boolean(nameErrors[index])"
+                    :aria-describedby="nameErrors[index] ? `export-name-error-${index}` : undefined"
+                    type="text"
+                  />
+                </div>
+                <div v-if="nameErrors[index]" :id="`export-name-error-${index}`" class="invalid-feedback d-block">
+                  {{ nameErrors[index] }}
+                </div>
               </div>
-              <button class="btn btn-sm btn-outline-danger" type="button" title="删除" @click="removeFile(file)">
+              <button class="btn btn-sm btn-outline-danger" type="button" title="删除" @click="removeFile(file.path)">
                 <i class="bi bi-trash" aria-hidden="true"></i>
-                <span class="visually-hidden">删除 {{ fileNameOf(file) }}</span>
+                <span class="visually-hidden">删除 {{ fileNameOf(file.path) }}</span>
               </button>
             </div>
           </div>
-          <div class="form-text">支持拖放文件，仅添加 {{ newTaskFormatSupport.join('、').toUpperCase() }} 格式。</div>
+          <div class="form-text">支持拖放 {{ newTaskFormatSupport.join('、').toUpperCase() }} 文件。扩展名根据所选输出格式添加。</div>
           <div v-if="waitingForPaths" class="form-text" role="status">正在读取文件路径…</div>
           <div v-if="dropError" class="alert alert-danger small mt-2 mb-0" role="alert">{{ dropError }}</div>
         </section>
@@ -255,11 +307,12 @@ onUnmounted(() => {
           </div>
           <div v-if="directoryError" class="alert alert-danger small mt-2 mb-0" role="alert">{{ directoryError }}</div>
         </fieldset>
+        <div v-if="submissionError" class="alert alert-danger small mt-3 mb-0" role="alert">{{ submissionError }}</div>
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-secondary" type="button" @click="cancel">取消</button>
-        <button class="btn btn-primary" type="submit" :disabled="!canConfirm">确定</button>
+        <button class="btn btn-secondary" type="button" :disabled="submitting" @click="cancel">取消</button>
+        <button class="btn btn-primary" type="submit" :disabled="!canConfirm">{{ submitting ? '正在添加…' : '确定' }}</button>
       </div>
     </form>
   </dialog>
