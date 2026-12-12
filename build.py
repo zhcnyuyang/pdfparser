@@ -12,7 +12,6 @@ import sysconfig
 from collections.abc import Iterator
 from ctypes import wintypes
 from pathlib import Path
-from tempfile import mkdtemp
 from time import sleep
 from uuid import uuid4
 
@@ -21,6 +20,9 @@ from release import ReleaseMetadata, read_release_metadata
 ROOT = Path(__file__).resolve().parent
 BUILD_DIR = ROOT / "build"
 DIST_DIR = ROOT / "PDFParser"
+SETUP_DIR = ROOT / "setup"
+NSIS_COMPILER = ROOT / "nsis" / "makensis.exe"
+NSIS_SCRIPT = ROOT / "PDFParser.nsi"
 
 
 class WindowsFileLocks:
@@ -184,8 +186,33 @@ def write_executable_version(path: Path, metadata: ReleaseMetadata) -> None:
     )
 
 
+def build_windows_installer(metadata: ReleaseMetadata, release: Path) -> Path:
+    SETUP_DIR.mkdir(exist_ok=True)
+    installer = SETUP_DIR / f"{metadata.windows_basename}.exe"
+    staged_installer = SETUP_DIR / f".nsis-{uuid4().hex}.exe"
+    try:
+        subprocess.run(
+            [
+                str(NSIS_COMPILER),
+                f"/DRELEASE_DIR={release}",
+                f"/DSETUP_FILE={staged_installer}",
+                str(NSIS_SCRIPT),
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+        staged_installer.replace(installer)
+    finally:
+        staged_installer.unlink(missing_ok=True)
+    return installer
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the Windows PdfParser release.")
+    parser.add_argument(
+        "--windows", action="store_true",
+        help="Also build an NSIS installer in the setup directory.",
+    )
     parser.add_argument(
         "--kill-lockers", action="store_true",
         help="Force-terminate processes holding the release directory or its contents when a move fails.",
@@ -193,6 +220,10 @@ def main() -> None:
     args = parser.parse_args()
     if sys.platform != "win32":
         raise SystemExit("Build this Windows executable on Windows.")
+    if args.windows:
+        for path in (NSIS_COMPILER, NSIS_SCRIPT):
+            if not path.is_file():
+                raise SystemExit(f"Required installer build input is missing: {path}")
     sync_build = "Run uv sync --locked --group build before packaging."
     if importlib.util.find_spec("PyInstaller") is None:
         raise SystemExit(sync_build)
@@ -218,7 +249,8 @@ def main() -> None:
             raise SystemExit(f"Required build input is missing: {relative}")
     if not (ROOT / "frontend" / "node_modules").is_dir():
         raise SystemExit("Install frontend dependencies: cd frontend && npm ci")
-    for directory in (BUILD_DIR, DIST_DIR):
+    output_directories = (BUILD_DIR, DIST_DIR, SETUP_DIR) if args.windows else (BUILD_DIR, DIST_DIR)
+    for directory in output_directories:
         if directory.is_symlink() or directory.is_junction() or directory.resolve() != directory:
             raise SystemExit(f"Build output must be a regular project directory: {directory}")
 
@@ -234,7 +266,9 @@ def main() -> None:
     with load_icon() as icon:
         icon.save(icon_path, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (256, 256)])
 
-    staging = Path(mkdtemp(prefix="release-", dir=BUILD_DIR))
+    # Inherit the build directory's Windows ACL, which follows the release when renamed.
+    staging = BUILD_DIR / f"release-{uuid4().hex}"
+    staging.mkdir()
     release = staging / "PdfParser"
     try:
         build_environment = os.environ.copy()
@@ -289,13 +323,18 @@ def main() -> None:
             previous = BUILD_DIR / f"dist-previous-{uuid4().hex}"
             move_release(DIST_DIR, previous, args.kill_lockers)
         move_release(release, DIST_DIR, args.kill_lockers)
-    except (OSError, KeyboardInterrupt):
+    except (OSError, KeyboardInterrupt) as error:
         print(f"New release preserved: {release}", file=sys.stderr)
         if previous is not None and previous.exists():
             try:
                 move_release(previous, DIST_DIR, args.kill_lockers)
-            except OSError as error:
-                print(f"Previous output preserved at {previous}. Restore failed: {error}", file=sys.stderr)
+            except OSError as restore_error:
+                print(f"Previous output preserved at {previous}. Restore failed: {restore_error}", file=sys.stderr)
+        if isinstance(error, PermissionError) and error.filename == str(DIST_DIR):
+            raise SystemExit(
+                f"Cannot move the existing release at {DIST_DIR}. Close PDF Parser and check folder access. "
+                "If the folder still requires administrator access, move it aside once as an administrator."
+            ) from None
         raise
     if previous is not None:
         print(f"Previous output preserved: {previous}")
@@ -305,7 +344,11 @@ def main() -> None:
         print(f"Cannot remove staging directory {staging}: {error}", file=sys.stderr)
     metadata.write_nsis_include(BUILD_DIR / "PdfParser.release.nsh")
     print(f"Built: {DIST_DIR / 'PdfParser.exe'}")
-    print(f"Distribute the entire {DIST_DIR.name}/ directory, including files/ and _internal/.")
+    if args.windows:
+        installer = build_windows_installer(metadata, DIST_DIR)
+        print(f"Built installer: {installer}")
+    else:
+        print(f"Distribute the entire {DIST_DIR.name}/ directory, including files/ and _internal/.")
 
 
 if __name__ == "__main__":

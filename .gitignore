@@ -1,5 +1,5 @@
 /.idea/
-/build/
+/build/dist-previous*/
 /dist/
 /PDFParser/
 /setup/
@@ -8,4 +8,3 @@
 /files/logs/
 /tests/__pycache__
 /__pycache__
-/PDFParser.nsi
