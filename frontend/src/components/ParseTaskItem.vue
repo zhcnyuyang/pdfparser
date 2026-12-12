@@ -7,7 +7,10 @@ import ParseTaskInfo from './ParseTaskInfo.vue'
 import pdfIcon from '../assets/pdf.svg'
 import mdIcon from '../assets/md.svg'
 import epubIcon from '../assets/epub.svg'
+import docxIcon from '../assets/docx.svg'
 import fileIcon from '../assets/file.svg'
+
+const outputIcons: Record<string, string> = { MD: mdIcon, EPUB: epubIcon, DOCX: docxIcon }
 
 const props = defineProps<{ ParseTaskStatus: string; ParseTaskId: number }>()
 const store = useParseTaskStore()
@@ -19,8 +22,8 @@ const task = computed(() => {
 const showSource = computed(() => status.value === 'waiting' || status.value === 'doing')
 const path = computed(() => (showSource.value ? task.value?.sourcePath : task.value?.targetPath) ?? '')
 const filename = computed(() => path.value.split(/[\\/]/).pop())
-const icon = computed(() => showSource.value ? pdfIcon : /\.md$/i.test(path.value) ? mdIcon : /\.epub$/i.test(path.value) ? epubIcon : fileIcon)
 const targetFormat = computed(() => task.value?.targetPath.match(/\.([^./\\]+)$/)?.[1].toUpperCase() ?? '')
+const icon = computed(() => showSource.value ? pdfIcon : (outputIcons[targetFormat.value] ?? fileIcon))
 const progress = computed(() => Math.round(Math.min(1, Math.max(0, task.value?.progress ?? 0)) * 100))
 const stageLabels: Record<string, string> = {
   prepare: '加载解析模型',
@@ -76,8 +79,7 @@ async function stopTask() {
 <template>
   <div v-if="task" class="normalcard container-fluid taskcard rounded-0 shadow-sm border">
     <div class="d-flex align-items-center gap-3 p-2">
-      <i v-if="!showSource && targetFormat === 'DOCX'" class="bi bi-file-earmark-word word-icon text-primary flex-shrink-0" aria-hidden="true"></i>
-      <img v-else :src="icon" alt="" width="42" height="48" />
+      <img :src="icon" alt="" width="42" height="48" />
       <div class="task-main flex-grow-1">
         <div class="d-flex align-items-center gap-2">
           <a v-if="status === 'done'" href="#" class="task-file-link text-truncate d-block flex-grow-1" :title="path" :aria-disabled="busy" @click.prevent="!busy && run(openFile)">{{ filename }}</a>
@@ -120,7 +122,6 @@ async function stopTask() {
 <style scoped>
 @import "../styles/commonstyle.sass";
 .task-main { min-width: 0; }
-.word-icon { width: 42px; height: 48px; font-size: 40px; line-height: 48px; text-align: center; }
 .task-filename { min-width: 0; }
 .task-file-link { color: inherit; text-decoration: none; }
 .task-file-link:hover,
