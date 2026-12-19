@@ -8,7 +8,7 @@ BEGIN TRANSACTION;
 
 -- 表：generatetasks
 DROP TABLE IF EXISTS generatetasks;
-CREATE TABLE IF NOT EXISTS generatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL, sourcefile TEXT NOT NULL, targfile TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT waiting, starttime TEXT, finishtime TEXT, option TEXT NOT NULL DEFAULT standard, CHECK (status IN ('waiting', 'working', 'finish')), CHECK (option IN ("standard", "advanced")));
+CREATE TABLE IF NOT EXISTS generatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL, sourcefile TEXT NOT NULL, targfile TEXT NOT NULL, status TEXT NOT NULL DEFAULT waiting, starttime TEXT, finishtime TEXT, option TEXT NOT NULL DEFAULT standard, CHECK (status IN ('waiting', 'working', 'finish')), CHECK (option IN ("standard", "advanced")));
 
 -- 表：images
 DROP TABLE IF EXISTS images;
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS images (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL
 
 -- 表：parsetasks
 DROP TABLE IF EXISTS parsetasks;
-CREATE TABLE IF NOT EXISTS parsetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT UNIQUE NOT NULL, sourcefile TEXT NOT NULL UNIQUE, targfile TEXT NOT NULL UNIQUE, finish INTEGER DEFAULT (0) NOT NULL, finish_time TEXT, option TEXT NOT NULL DEFAULT standard, last_use_time TEXT, CHECK (finish IN (0, 1)), CHECK (option IN ("standard", "advanced")));
+CREATE TABLE IF NOT EXISTS parsetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT UNIQUE NOT NULL, sourcefile TEXT NOT NULL UNIQUE, targfile TEXT NOT NULL, finish INTEGER DEFAULT (0) NOT NULL, finish_time TEXT, option TEXT NOT NULL DEFAULT standard, last_use_time TEXT, CHECK (finish IN (0, 1)), CHECK (option IN ("standard", "advanced")));
 
 -- 表：settings
 DROP TABLE IF EXISTS settings;
@@ -49,6 +49,10 @@ CREATE INDEX IF NOT EXISTS imgpath ON images (path);
 -- 索引：latest_config
 DROP INDEX IF EXISTS latest_config;
 CREATE INDEX IF NOT EXISTS latest_config ON settings (id DESC);
+
+-- 索引：parsetasks_targfile
+DROP INDEX IF EXISTS parsetasks_targfile;
+CREATE INDEX IF NOT EXISTS parsetasks_targfile ON parsetasks (targfile);
 
 -- 索引：refertask
 DROP INDEX IF EXISTS refertask;

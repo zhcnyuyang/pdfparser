@@ -87,6 +87,19 @@ class DatabaseMessagesTests(unittest.TestCase):
         self.window.evaluate_js.assert_called_once()
         return json.loads(js_argument(self.window.evaluate_js.call_args.args[0], callback))
 
+    def test_create_and_modify_tasks_with_the_same_target(self):
+        shared_target = "D:/output.epub"
+        self.api.parse_task_new([
+            {"sourcefile": "C:/second.pdf", "targetfile": shared_target, "option": "standard"},
+            {"sourcefile": "C:/third.pdf", "targetfile": shared_target, "option": "advanced"},
+            {"sourcefile": "C:/fourth.pdf", "targetfile": "D:/other.epub", "option": "standard"},
+        ])
+        tasks = self.api.parse_task_list()
+        self.assertEqual([task["targfile"] for task in tasks], [shared_target] * 3 + ["D:/other.epub"])
+
+        self.api.parse_task_modify({**tasks[-1], "targfile": shared_target})
+        self.assertEqual([task["targfile"] for task in self.api.parse_task_list()], [shared_target] * 4)
+
     def test_modify_notifies_with_committed_task(self):
         task = {"id": self.task_id, "sourcefile": "C:/new.pdf",
                 "targfile": "D:/new.md", "option": "advanced"}
