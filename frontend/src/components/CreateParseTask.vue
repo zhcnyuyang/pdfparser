@@ -56,21 +56,15 @@ const assetIcons = import.meta.glob('../assets/*.svg', {
 }) as Record<string, string>
 
 const enabledOutputs = computed(() => outputFormats.value.filter(format => format.enabled))
-const nameErrors = computed(() => {
-  const counts = new Map<string, number>()
-  for (const { outputName } of files.value) {
-    const key = outputName.toLowerCase()
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  return files.value.map(({ outputName }) => {
+const nameErrors = computed(() =>
+  files.value.map(({ outputName }) => {
     if (!outputName.trim()) return '请输入导出文件名。'
     if (/[<>:"/\\|?*\u0000-\u001f]/.test(outputName) || /^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(outputName)) {
       return '此文件名包含 Windows 不支持的字符或保留名称。'
     }
-    if ((counts.get(outputName.toLowerCase()) ?? 0) > 1) return '同一批任务的导出文件名不能重复。'
     return ''
-  })
-})
+  }),
+)
 const canConfirm = computed(() =>
   !submitting.value && !directoryLoading.value && !waitingForPaths.value && files.value.length > 0 &&
   nameErrors.value.every(error => !error) &&
