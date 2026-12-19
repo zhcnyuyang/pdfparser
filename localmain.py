@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 from mineru.render import RenderFormat, render
 from pypdf import PdfReader
 
+from document_export import prepare_tex
 from epub_navigation import repair_epub_navigation
 from inference_runtime import configure_inference_runtime
 
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 MAX_PAGES = 600
 MAX_FILE_SIZE = 200 * 1024 * 1024  # 200 MB
 MINERU_TIER = "standard"
-OutputFormat = Literal["epub", "md", "docx", "both"]
+OutputFormat = Literal["epub", "md", "docx", "tex", "both"]
 
 
 def check_pdf(pdf_path: Path) -> int:
@@ -89,7 +90,7 @@ def convert_pdf(
     pages: str = "",
     output_format: OutputFormat = "epub",
 ) -> tuple[Path, ...]:
-    if output_format not in ("epub", "md", "docx", "both"):
+    if output_format not in ("epub", "md", "docx", "tex", "both"):
         raise ValueError(f"不支持的输出格式：{output_format}")
 
     pdf_path = Path(pdf_path).expanduser()
@@ -126,6 +127,12 @@ def convert_pdf(
         render_docx(result, docx_path)
         outputs.append(docx_path)
 
+    if output_format == "tex":
+        tex_path = output_base.with_suffix(".tex")
+        print("生成 LaTeX...")
+        prepare_tex(result.middle_json).write(tex_path, overwrite=True)
+        outputs.append(tex_path)
+
     for path in outputs:
         print(f"完成：{path}")
     return tuple(outputs)
@@ -160,7 +167,7 @@ def convert_pdf_to_docx(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="使用本地 MinerU standard 模式将 PDF 转换为 EPUB、Markdown 或 DOCX"
+        description="使用本地 MinerU standard 模式将 PDF 转换为 EPUB、Markdown、DOCX 或 LaTeX"
     )
     parser.add_argument("pdf", help="输入 PDF 文件")
     parser.add_argument(
@@ -169,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-f",
         "--format",
-        choices=("epub", "md", "docx", "both"),
+        choices=("epub", "md", "docx", "tex", "both"),
         default="epub",
         help="输出格式；both 同时生成同名 EPUB 和 Markdown（默认：epub）",
     )

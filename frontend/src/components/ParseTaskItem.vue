@@ -8,9 +8,10 @@ import pdfIcon from '../assets/pdf.svg'
 import mdIcon from '../assets/md.svg'
 import epubIcon from '../assets/epub.svg'
 import docxIcon from '../assets/docx.svg'
+import texIcon from '../assets/tex.svg'
 import fileIcon from '../assets/file.svg'
 
-const outputIcons: Record<string, string> = { MD: mdIcon, EPUB: epubIcon, DOCX: docxIcon }
+const outputIcons: Record<string, string> = { MD: mdIcon, EPUB: epubIcon, DOCX: docxIcon, TEX: texIcon }
 
 const props = defineProps<{ ParseTaskStatus: string; ParseTaskId: number }>()
 const store = useParseTaskStore()

@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 import parse_utilities
 import cleanthread
+from document_export import EXPORT_FORMATS, asset_references, prepare_tex, rewrite_assets
 from inference_runtime import configure_inference_runtime, configure_onnx_runtime, ensure_output_streams
 
 
@@ -199,25 +200,6 @@ def _parse_with_progress(sourcepath, option):
     return result
 
 
-def _rewrite_assets(value, replacements):
-    if isinstance(value, list):
-        for item in value:
-            _rewrite_assets(item, replacements)
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key == "image_path" and item in replacements:
-                value[key] = replacements[item]
-            elif key == "content" and isinstance(item, str) and "<img" in item.lower():
-                from bs4 import BeautifulSoup
-                markup = BeautifulSoup(item, "html.parser")
-                for image in markup.find_all("img"):
-                    if image.get("src") in replacements:
-                        image["src"] = replacements[image["src"]]
-                value[key] = str(markup)
-            elif isinstance(item, (dict, list)):
-                _rewrite_assets(item, replacements)
-
-
 def do_parse_pdf(sourcepath: str, option: str) -> None:
     """Persist a MinerU document and its assets for the matching parse task."""
     _check_stopping()
@@ -253,7 +235,7 @@ def do_parse_pdf(sourcepath: str, option: str) -> None:
     # MinerU names images by page/block, so separate documents need a namespace.
     prefix = f"{target.stem}_resources/{row['id']}"
     replacements = {name: f"{prefix}/{name}" for name in assets}
-    _rewrite_assets(data, replacements)
+    rewrite_assets(data, replacements)
     with _database() as connection:
         connection.execute("DELETE FROM images WHERE task = ?", (row["id"],))
     for name, payload in assets.items():
@@ -279,31 +261,6 @@ def do_parse_pdf(sourcepath: str, option: str) -> None:
 def _load_middle(sourcepath):
     from mineru.parser import ParseResult
     return ParseResult.from_json(Path(sourcepath).read_text(encoding="utf-8")).middle_json
-
-
-def _asset_references(data):
-    references = set()
-
-    def visit(value):
-        if isinstance(value, list):
-            for item in value:
-                visit(item)
-        elif isinstance(value, dict):
-            if value.get("image_path"):
-                references.add(value["image_path"])
-            content = value.get("content")
-            if isinstance(content, str) and "<img" in content.lower():
-                from bs4 import BeautifulSoup
-                for image in BeautifulSoup(content, "html.parser").find_all("img"):
-                    source = image.get("src")
-                    if isinstance(source, str) and source and not source.startswith(("https:", "http:", "data:")):
-                        references.add(source)
-            for item in value.values():
-                if isinstance(item, (dict, list)):
-                    visit(item)
-
-    visit(data)
-    return sorted(references)
 
 
 def render_epub(sourcepath: str, targfile: str, pdf_path: str | None = None):
@@ -346,6 +303,27 @@ def render_docx(sourcepath: str, targfile: str):
     _render_progress(1.0)
 
 
+def render_tex(sourcepath: str, targfile: str):
+    _check_stopping()
+    middle = _load_middle(sourcepath)
+    _render_progress(0.1)
+    cache_dir = Path(sourcepath).parent
+
+    def resolve(name):
+        _check_stopping()
+        return _asset_path(cache_dir, name).read_bytes()
+
+    artifact = prepare_tex(middle, asset_resolver=resolve)
+    _render_progress(0.7)
+    target = Path(targfile)
+    for name, payload in artifact.assets.items():
+        _check_stopping()
+        _write_atomic(_asset_path(target.parent, name), payload)
+    _render_progress(0.9)
+    _write_atomic(target, artifact.content)
+    _render_progress(1.0)
+
+
 def render_md(sourcepath: str, targfile: str):
     from mineru.parser import ParseResult
     from mineru.render import RenderFormat, render
@@ -354,7 +332,7 @@ def render_md(sourcepath: str, targfile: str):
     middle = _load_middle(sourcepath)
     data = ParseResult(middle).to_dict()
     target = Path(targfile)
-    references = _asset_references(data)
+    references = asset_references(data)
     replacements = {}
     for index, name in enumerate(references):
         _check_stopping()
@@ -364,7 +342,7 @@ def render_md(sourcepath: str, targfile: str):
         _write_atomic(destination, source.read_bytes())
         replacements[name] = quote(relative, safe="/")
         _render_progress(0.1 + 0.6 * (index + 1) / len(references))
-    _rewrite_assets(data, replacements)
+    rewrite_assets(data, replacements)
     _render_progress(0.7)
     output = render(ParseResult.from_dict(data).middle_json, RenderFormat.MARKDOWN)
     _render_progress(0.9)
@@ -409,7 +387,7 @@ def do_task(sourcepath: str, targfile: str, option: str):
     if option not in ("standard", "advanced"):
         raise ValueError(f"Unsupported parse option: {option}")
     suffix = Path(targfile).suffix.lower()
-    if suffix not in (".md", ".epub", ".docx"):
+    if suffix not in EXPORT_FORMATS:
         raise ValueError(f"Unsupported output format: {suffix}")
     middle_path, cached = _prepare_parse_task(str(sourcepath), option)
     logger.info("PDF cache %s for %s", "hit" if cached else "miss", sourcepath)
@@ -428,6 +406,9 @@ def do_task(sourcepath: str, targfile: str, option: str):
     elif suffix == ".docx":
         logger.info("Rendering DOCX: %s", targfile)
         render_docx(middle_path, targfile)
+    elif suffix == ".tex":
+        logger.info("Rendering LaTeX: %s", targfile)
+        render_tex(middle_path, targfile)
     else:
         logger.info("Rendering Markdown: %s", targfile)
         render_md(middle_path, targfile)

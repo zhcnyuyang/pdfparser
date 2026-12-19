@@ -15,6 +15,7 @@ from webview.event import Event as WebviewEvent
 
 import parse_utilities
 import cleanthread
+from configwebapi import ConfigWebApi
 import webviewpage
 import workthread
 from webapi import WebApi
@@ -58,6 +59,20 @@ class FileActionsTests(unittest.TestCase):
         window.create_file_dialog.assert_called_once_with(FileDialog.FOLDER, directory=str(directory))
         window.create_file_dialog.return_value = None
         self.assertIsNone(api.select_directory(str(directory)))
+
+    def test_save_dialog_offers_and_accepts_tex(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        target = directory / "report.TEX"
+        for api_class in (WebApi, ConfigWebApi):
+            with self.subTest(api_class=api_class):
+                api = api_class()
+                window = Mock()
+                api._set_window(window)
+                window.create_file_dialog.return_value = (str(target),)
+                self.assertEqual(api.select_target_file(str(target)), str(target.resolve()))
+                args, kwargs = window.create_file_dialog.call_args
+                self.assertEqual(args, (FileDialog.SAVE,))
+                self.assertIn("LaTeX (*.tex)", kwargs["file_types"])
 
 
 class DatabaseMessagesTests(unittest.TestCase):

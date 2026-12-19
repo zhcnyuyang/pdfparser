@@ -29,6 +29,7 @@ export const parseOutputFormats = [
     { extension: 'epub', label: 'EPUB' },
     { extension: 'md', label: 'Markdown' },
     { extension: 'docx', label: 'DOCX' },
+    { extension: 'tex', label: 'LaTeX (.tex)' },
 ] as const;
 
 export function filterSupportedFiles(inputFilePaths: string[]): string[] {

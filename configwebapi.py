@@ -6,6 +6,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from document_export import EXPORT_FILE_TYPES, EXPORT_FORMATS
+
 
 class ConfigWebApi:
     def __init__(self):
@@ -96,13 +98,13 @@ class ConfigWebApi:
             webview.FileDialog.SAVE,
             directory=str(target.parent),
             save_filename=target.name,
-            file_types=("Markdown (*.md)", "EPUB (*.epub)", "Word (*.docx)"),
+            file_types=EXPORT_FILE_TYPES,
         )
         if not selected:
             return None
         result = Path(selected[0])
-        if result.suffix.lower() not in (".md", ".epub", ".docx"):
-            raise ValueError("请选择 .md、.epub 或 .docx 格式的目标文件。")
+        if result.suffix.lower() not in EXPORT_FORMATS:
+            raise ValueError(f"请选择以下格式的目标文件（{'、'.join(EXPORT_FORMATS)}）。")
         return str(result.resolve())
 
     def _directory_browser_state(self) -> dict:
