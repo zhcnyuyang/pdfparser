@@ -13,6 +13,7 @@ const option = ref(props.task.option)
 const busy = ref(false)
 const error = ref('')
 const editable = computed(() => props.status.toLowerCase() === 'waiting')
+const outputExtensions = parseOutputFormats.map(({ extension }) => `.${extension}`)
 watch(() => props.task, task => {
   targetPath.value = task.targetPath
   option.value = task.option
@@ -32,8 +33,8 @@ async function browse() {
 async function confirm() {
   if (!editable.value) return emit('close')
   const target = targetPath.value.toLowerCase()
-  if (!parseOutputFormats.some(({ extension }) => target.endsWith(`.${extension}`))) {
-    error.value = '请选择 .md、.epub 或 .docx 格式的目标文件。'
+  if (!outputExtensions.some(extension => target.endsWith(extension))) {
+    error.value = `请选择以下格式的目标文件（${outputExtensions.join('、')}）。`
     return
   }
   busy.value = true

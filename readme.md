@@ -2,7 +2,7 @@
 
 ## 概述
 
-PDF Parser是一个本地部署的PDF解析工具。基于MinerU 4。能精准识别影印版，扫描版以及常规pdf文档结构，并输出 EPUB、Markdown 和 DOCX 格式。性能超过市面上主流pdf解析服务。并且解析功能可以离线运行，把专业的PDF解析带回家！
+PDF Parser是一个本地部署的PDF解析工具。基于MinerU 4。能精准识别影印版，扫描版以及常规pdf文档结构，并输出 EPUB、Markdown、DOCX 和 LaTeX 格式。性能超过市面上主流pdf解析服务。并且解析功能可以离线运行，把专业的PDF解析带回家！
 
 未来将提供翻译功能，支持在解析pdf之后通过AI进行翻译，一站式实现pdf的解析和翻译。
 
@@ -70,7 +70,7 @@ CUDA 和 cuDNN 运行库可由系统安装，也可放在 `PdfParser.exe` 旁的
 
 ### 4.1 添加任务
 
-点击左侧「新建任务」或首页「添加任务」，在弹窗中选择一个或多个 PDF。也可以将 PDF 拖到首页的添加区域或「进行中（文档解析）」页面。每份 PDF 可单独修改导出文件名，默认与原 PDF 同名。选择 `standard` 或 `advanced` 解析档位，勾选所需的 EPUB、Markdown 或 DOCX 格式，为每种选中的格式指定输出目录，再点击「确定」。扩展名根据所选格式添加。
+点击左侧「新建任务」或首页「添加任务」，在弹窗中选择一个或多个 PDF。也可以将 PDF 拖到首页的添加区域或「进行中（文档解析）」页面。每份 PDF 可单独修改导出文件名，默认与原 PDF 同名。选择 `standard` 或 `advanced` 解析档位，勾选所需的 EPUB、Markdown、DOCX 或 LaTeX 格式，为每种选中的格式指定输出目录，再点击「确定」。扩展名根据所选格式添加。
 
 每份 PDF 的每种输出格式各生成一条任务。前端通过 pywebview 调用 Python 接口，将任务以 `waiting` 状态写入 SQLite 的 `generatetasks` 表，并通知后台开始处理。后台按任务 ID 顺序执行，回传当前解析阶段、版面识别和内容提取的实时进度以及完成状态。同一份 PDF 使用相同档位时，多种输出可以复用已经完成的解析缓存。
 
@@ -78,6 +78,12 @@ CUDA 和 cuDNN 运行库可由系统安装，也可放在 `PdfParser.exe` 旁的
 
 ```powershell
 uv run --locked python localmain.py input.pdf --format docx --output output.docx
+```
+
+命令行使用 `--format tex` 导出 LaTeX。需要编译时，在 `.tex` 所在目录运行 XeLaTeX。移动文件时，请一起移动同目录下的 `tex_resources` 图片目录（如有）。
+
+```powershell
+uv run --locked python localmain.py input.pdf --format tex --output output.tex
 ```
 
 ### 4.2 删除或停止任务
