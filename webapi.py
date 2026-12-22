@@ -75,6 +75,27 @@ class WebApi:
     def shut_down(self) -> None:
         self._send("Close")
 
+    def get_shutdown_after_tasks(self) -> str:
+        from parse_utilities import ShutdownAfterTasks, shutdown_after_tasks
+
+        return ShutdownAfterTasks(shutdown_after_tasks.value).name.lower()
+
+    def set_shutdown_after_tasks(self, enabled: bool) -> str:
+        from parse_utilities import PENDING_TASKS_SQL, ShutdownAfterTasks, shutdown_after_tasks
+
+        if type(enabled) is not bool:
+            raise ValueError("enabled must be a boolean")
+        if enabled and sys.platform != "win32":
+            raise RuntimeError("此功能需要 Windows。")
+
+        with shutdown_after_tasks.get_lock():
+            if not enabled:
+                shutdown_after_tasks.value = ShutdownAfterTasks.OFF
+            elif shutdown_after_tasks.value in (ShutdownAfterTasks.OFF, ShutdownAfterTasks.FAILED):
+                pending = self._execute(PENDING_TASKS_SQL)[0]["pending"]
+                shutdown_after_tasks.value = ShutdownAfterTasks.ARMED if pending else ShutdownAfterTasks.WAITING
+            return self.get_shutdown_after_tasks()
+
     def select_source_files(self) -> list[str]:
         if self._window is None:
             raise RuntimeError("Window is not initialized")
@@ -178,16 +199,21 @@ class WebApi:
                 "folders": sorted(folders, key=lambda item: item["name"].casefold())}
 
     def parse_task_new(self, tasks: list[dict]) -> None:
+        from parse_utilities import ShutdownAfterTasks, shutdown_after_tasks
+
         parameters = [
             (task["sourcefile"], task["targetfile"], task["option"])
             for task in tasks
         ]
-        rows = self._execute(
-            "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
-            "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
-            parameters,
-            many=True,
-        )
+        with shutdown_after_tasks.get_lock():
+            rows = self._execute(
+                "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
+                "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
+                parameters,
+                many=True,
+            )
+            if rows and shutdown_after_tasks.value == ShutdownAfterTasks.WAITING:
+                shutdown_after_tasks.value = ShutdownAfterTasks.ARMED
         self._notify_frontend("ParseTaskCreated", [{
             "ParseTaskId": row["id"],
             "ParseTaskSourceFile": row["sourcefile"],
