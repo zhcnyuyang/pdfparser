@@ -72,6 +72,8 @@ CUDA 和 cuDNN 运行库可由系统安装，也可放在 `PdfParser.exe` 旁的
 
 点击左侧「新建任务」或首页「添加任务」，在弹窗中选择一个或多个 PDF。也可以将 PDF 拖到首页的添加区域或「进行中（文档解析）」页面。每份 PDF 可单独修改导出文件名，默认与原 PDF 同名。选择 `standard` 或 `advanced` 解析档位，勾选所需的 EPUB、Markdown、DOCX 或 LaTeX 格式，为每种选中的格式指定输出目录，再点击「确定」。扩展名根据所选格式添加。
 
+![addtask](img/addtask.png)
+
 每份 PDF 的每种输出格式各生成一条任务。前端通过 pywebview 调用 Python 接口，将任务以 `waiting` 状态写入 SQLite 的 `generatetasks` 表，并通知后台开始处理。后台按任务 ID 顺序执行，回传当前解析阶段、版面识别和内容提取的实时进度以及完成状态。同一份 PDF 使用相同档位时，多种输出可以复用已经完成的解析缓存。
 
 也可以通过命令行生成 DOCX。`--output` 可省略，默认将同名 `.docx` 保存到源 PDF 所在目录。
@@ -96,8 +98,14 @@ uv run --locked python localmain.py input.pdf --format tex --output output.tex
 
 在 Windows 任务栏右下角找到「PDF Parser」图标。如果图标折叠了，点击通知区域的 `^` 展开。
 
+![bottom](img/bottom.png)
+
 - **显示**。左键单击托盘图标，或右键选择「显示」，即可打开或恢复主窗口。
+
+  ![bottomlist](img/bottomlist.png)
+
 - **设置**。右键选择「设置」可打开设置窗口，调整解析中间文件存储路径、默认解析档位和自动清理策略，也可手动清理缓存。
+
 - **关闭**。右键选择「关闭」，或点击主窗口左侧底部的「关闭」，可退出程序并停止后台处理。退出时中断的解析任务会回到待解析队列，下次启动后重新处理。
 
 点击主窗口右上角的 `×` 只会关闭窗口，托盘仍然可用，后台会继续处理解析任务。
