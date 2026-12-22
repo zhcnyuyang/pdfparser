@@ -2,8 +2,12 @@ import type * as taskListener from './api/tasklistener'
 import type * as configListenr from './api/configListener'
 import type { ApiParseTask, ApiParseFinishTask, ApiParseTaskInput } from './api/ApiFormat.ts'
 
+export type ShutdownAfterTasksStatus = 'off' | 'waiting' | 'armed' | 'failed'
+
 type PywebviewApi = {
   shut_down(): void | Promise<void>
+  get_shutdown_after_tasks(): Promise<ShutdownAfterTasksStatus>
+  set_shutdown_after_tasks(enabled: boolean): Promise<ShutdownAfterTasksStatus>
   get_config(): Promise<any>
   config_system(config: any): Promise<void>
   get_current_clean_status(): Promise<any>

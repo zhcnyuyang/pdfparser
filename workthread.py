@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import multiprocessing
+import os
 import sqlite3
+import subprocess
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
@@ -12,12 +14,14 @@ from hashlib import sha256
 from pathlib import Path
 from queue import Empty
 from threading import Condition, Event, current_thread, local
+from time import monotonic
 from urllib.parse import quote
 
 import parse_utilities
 import cleanthread
 from document_export import EXPORT_FORMATS, asset_references, prepare_tex, rewrite_assets
 from inference_runtime import configure_inference_runtime, configure_onnx_runtime, ensure_output_streams
+from parse_utilities import PENDING_TASKS_SQL, ShutdownAfterTasks
 
 
 logger = logging.getLogger(__name__)
@@ -658,20 +662,58 @@ def handle_message(message, on_close, on_parse_task_stop=None):
         logger.warning("Unknown queueIn message type: %r", kind)
 
 
+def _shutdown_computer():
+    executable = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "shutdown.exe"
+    subprocess.run([executable, "/s", "/t", "0"], check=True, timeout=5,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def _check_shutdown_after_tasks():
+    setting = parse_utilities.shutdown_after_tasks
+    with setting.get_lock():
+        if setting.value not in (ShutdownAfterTasks.WAITING, ShutdownAfterTasks.ARMED) or _stopping.is_set():
+            return
+        try:
+            with _database() as connection:
+                if connection.execute(PENDING_TASKS_SQL).fetchone()["pending"]:
+                    setting.value = ShutdownAfterTasks.ARMED
+                    return
+                if (setting.value == ShutdownAfterTasks.WAITING or parse_utilities.clean_status.cleaning
+                        or parse_utilities.current_parse_tasks.snapshot()):
+                    return
+                # Exclude concurrent task inserts until the shutdown request has been submitted.
+                connection.execute("BEGIN IMMEDIATE")
+                if connection.execute(PENDING_TASKS_SQL).fetchone()["pending"] or _stopping.is_set():
+                    return
+                _shutdown_computer()
+        except (sqlite3.Error, OSError, subprocess.SubprocessError):
+            logger.exception("Could not complete automatic shutdown")
+            setting.value = ShutdownAfterTasks.FAILED
+        else:
+            setting.value = ShutdownAfterTasks.OFF
+    _send("ShutdownAfterTasksResult")
+
+
 def _message_loop(on_close, on_parse_task_stop=None):
+    next_shutdown_check = 0.0
     while not _stopping.is_set():
         try:
             message = parse_utilities.queueIn.get(timeout=0.2)
         except Empty:
-            continue
+            pass
         except (EOFError, OSError, ValueError):
             request_stop()
             on_close()
             return
-        try:
-            handle_message(message, on_close, on_parse_task_stop)
-        except Exception:
-            logger.exception("Failed to handle queueIn message")
+        else:
+            try:
+                handle_message(message, on_close, on_parse_task_stop)
+            except Exception:
+                logger.exception("Failed to handle queueIn message")
+        now = monotonic()
+        if now >= next_shutdown_check:
+            next_shutdown_check = now + 1.0
+            _check_shutdown_after_tasks()
 
 
 class WorkThreads:
@@ -746,7 +788,8 @@ class WorkThreads:
             parse_utilities.close_logging()
 
 
-def run_renderer(commands, queue_in, queue_out, clean_status=None, current_parse_tasks=None):
+def run_renderer(commands, queue_in, queue_out, clean_status=None, current_parse_tasks=None,
+                 shutdown_after_tasks=None):
     """Pass IPC handles through Windows spawn without editing the renderer."""
     parse_utilities.queueIn = queue_in
     parse_utilities.queueOut = queue_out
@@ -754,5 +797,7 @@ def run_renderer(commands, queue_in, queue_out, clean_status=None, current_parse
         parse_utilities.clean_status = clean_status
     if current_parse_tasks is not None:
         parse_utilities.current_parse_tasks = current_parse_tasks
+    if shutdown_after_tasks is not None:
+        parse_utilities.shutdown_after_tasks = shutdown_after_tasks
     from webviewpage import generate_window
     generate_window(commands)

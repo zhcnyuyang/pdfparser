@@ -1,13 +1,53 @@
 <script setup lang="ts">
 import {createTask} from "../api/taskapi.ts";
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { getBridge } from '../api/bridge'
 import { useParseTaskStore } from '../stores/taskstore.ts'
+import type { ShutdownAfterTasksStatus } from '../global'
 
 const pywebviewReady = ref(false)
 const parseTaskStore = useParseTaskStore()
+const shutdownStatus = ref<ShutdownAfterTasksStatus>('off')
+const shutdownEnabled = computed(() => shutdownStatus.value === 'waiting' || shutdownStatus.value === 'armed')
+const shutdownUpdating = ref(false)
+const shutdownError = ref('')
+let shutdownRead = 0
 
 function markPywebviewReady() {
   pywebviewReady.value = Boolean(window.pywebview?.api)
+  if (pywebviewReady.value) void refreshShutdownStatus()
+}
+
+function showShutdownStatus(status: ShutdownAfterTasksStatus) {
+  shutdownStatus.value = status
+  shutdownError.value = status === 'failed' ? '自动关机失败，请查看程序日志。' : ''
+}
+
+async function refreshShutdownStatus() {
+  const read = ++shutdownRead
+  try {
+    const status = await getBridge().get_shutdown_after_tasks()
+    if (read === shutdownRead) showShutdownStatus(status)
+  } catch {
+    if (read === shutdownRead) shutdownError.value = '无法读取自动关机状态。'
+  }
+}
+
+async function changeShutdownAfterTasks(event: Event) {
+  const checkbox = event.target as HTMLInputElement
+  const read = ++shutdownRead
+  shutdownUpdating.value = true
+  shutdownError.value = ''
+  try {
+    const status = await getBridge().set_shutdown_after_tasks(checkbox.checked)
+    if (read === shutdownRead) showShutdownStatus(status)
+    else await refreshShutdownStatus()
+  } catch {
+    shutdownError.value = '无法更新自动关机设置。'
+  } finally {
+    checkbox.checked = shutdownEnabled.value
+    shutdownUpdating.value = false
+  }
 }
 
 async function shutDown() {
@@ -16,12 +56,14 @@ async function shutDown() {
 }
 
 onMounted(() => {
-  markPywebviewReady()
   window.addEventListener('pywebviewready', markPywebviewReady)
+  window.addEventListener('pdfparser-task-shutdown-result', refreshShutdownStatus)
+  markPywebviewReady()
 })
 
 onUnmounted(() => {
   window.removeEventListener('pywebviewready', markPywebviewReady)
+  window.removeEventListener('pdfparser-task-shutdown-result', refreshShutdownStatus)
 })
 </script>
 <template>
@@ -87,7 +129,6 @@ onUnmounted(() => {
         <span class="nav-link sidebar-link disabled" aria-disabled="true">
           <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i>
           <span>已完成（文档翻译）</span>
-          <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
         </span>
 
         <!--关闭按钮，居于左侧导航最底部，高度略高，宽度与链接一致，红底白字，请运行代码提示修改为居于左侧栏最底部-->
@@ -98,9 +139,27 @@ onUnmounted(() => {
       </nav>
     </aside>
 
-    <main class="flex-grow-1" id="mainframe">
-      <RouterView />
-    </main>
+    <div class="page-body d-flex flex-column flex-grow-1">
+      <main class="flex-grow-1" id="mainframe">
+        <RouterView />
+      </main>
+      <footer class="flex-shrink-0 bg-light border-top px-3 py-2">
+        <div class="form-check mb-0">
+          <input
+            id="shutdown-after-tasks"
+            class="form-check-input"
+            type="checkbox"
+            :checked="shutdownEnabled"
+            :disabled="!pywebviewReady || shutdownUpdating"
+            @change="changeShutdownAfterTasks"
+          />
+          <label class="form-check-label small text-secondary" for="shutdown-after-tasks">
+            完成所有任务之后关闭计算机
+          </label>
+        </div>
+        <div v-if="shutdownError" class="small text-danger" role="alert">{{ shutdownError }}</div>
+      </footer>
+    </div>
   </div>
 </template>
 
@@ -189,10 +248,14 @@ splitter {
   background-color: rgba(255, 255, 255, 0.75);
 }
 
+.page-body {
+  min-width: 0;
+}
+
 #mainframe{
   position: relative;
   background-color: lightgrey;
-  height: 100vh;
+  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   padding: 5px;

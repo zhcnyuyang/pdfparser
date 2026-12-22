@@ -37,8 +37,11 @@ export default defineComponent({
       @dragleave.prevent="dragLeave"
       @drop.prevent="dropFiles"
   >
-    <SectionTitle text="已完成翻译的文件" color="yellow"/>
-    <!--    翻译完成的任务-->
+    <SectionTitle text="正在翻译" color="#495b8f"/>
+<!--    翻译中的任务-->
+
+    <SectionTitle text="待翻译" color="#495b8f"/>
+<!--    翻译完成的任务-->
 
   </div>
 </template>

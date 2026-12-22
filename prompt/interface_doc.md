@@ -45,7 +45,7 @@ queueIn传送的内容是一个字符串，内容为一个json结构体，包含
     }
 }
 ```
-### 3.2 关机信号
+### 3.2 退出应用信号
 
 #### 结构
 
@@ -111,7 +111,9 @@ InType 为 `ParseTaskStop`，Content 包含 `ParseTaskId`（generatetasks 的 id
 
 ### 3.6 处理流程
 
-在主进程中建立一个线程池，线程数为1，循环监听queueIn管道，如果监听到消息，就先读取Type字段，然后用if else结构，对于不同的Type值，交给不同的处理函数。如果这个Type有Content，处理函数的参数就是一个json结构体，值为content的内容。如果没有，处理函数就没有参数。其中“应用设置信号”的处理函数为parse_utilities.apply_config函数。
+主进程的消息线程监听 `queueIn`，按 `InType` 分发消息。`ApplyConfig` 交给 `parse_utilities.apply_config()`，其他请求按各自的消息结构读取 `Content`。
+
+自动关机开关由主进程和渲染进程共享的 `parse_utilities.shutdown_after_tasks` 保存。前端通过 [WebApi](renderprocess_doc.md#212-查询自动关机状态) 读写该状态，无需发送 `queueIn` 消息。主进程的消息线程即使未收到请求，也会定期检查自动关机条件。
 
 ## 4. queueOut管道
 
@@ -124,7 +126,7 @@ queueOut传送的内容是一个字符串，内容为一个json结构体，包�
 
 **Content**
 
-内容，为结构体，结构不固定。部分信号没有这个字段，只有InType。
+内容为 JSON 对象或数组，字段取决于 `OutType`。部分消息省略 `Content`。
 
 #### 示例
 
@@ -244,31 +246,17 @@ OutType 为 `ParseTaskStopped`，Content 包含 `ParseTaskId`。任务从 genera
 {"OutType":"ParseTaskStopped","Content":{"ParseTaskId":3}}
 ```
 
-### 4.6 解析任务创建完成信号
+### 4.6 自动关机结果信号
 
-#### 结构
+主进程完成自动关机处理后向 `queueOut` 发送 `ShutdownAfterTasksResult`。`Content` 是空对象。成功提交 Windows 关机请求后，共享状态为 `off`。检查任务状态或执行关机命令失败时，共享状态为 `failed`，错误写入程序日志。
 
-##### OutType
-
-值为ParseTaskCreated
-
-##### Content
-
-**Content**
-
-一个结构体数组，每一项包含以下字段：
-**ParseTaskId**，目标任务的id，取数据库中generatetasks表该任务行的id列值。
-
-ParseTaskSourceFile
-
-ParseTaskTargFile
-
-ParseTaskOption
+```json
+{"OutType":"ShutdownAfterTasksResult","Content":{}}
+```
 
 ### 4.7 处理流程
 
-渲染进程建立之后，建立一个线程池，线程数为1。监听queueOut管道，收到消息之后，直接将整个消息的字符串（无需解析，就发字符串本身），原封不动转发给前端。转发方式如下：
-通过evaluate_js，调用前端的window.taskListener.onTaskUpdate函数。该函数的参数是一个字符串类型。直接将消息字符串加到参数里，调用该函数即可。消息由前端负责处理。不要编辑前端内容。
+页面加载后，渲染进程的消息线程读取 `queueOut`，检查 `OutType` 并通过 `evaluate_js` 转发原始 JSON 字符串。[清理消息](clean.md#4queueout信号)交给 `window.configListener.onConfigUpdate`。包括 `ShutdownAfterTasksResult` 在内的其他消息交给 `window.taskListener.onTaskUpdate`。
 
 ## 5. 渲染进程向前端发送的内容
 
@@ -292,7 +280,7 @@ ParseTaskOption
 
 #### 功能
 
-在任务新建，删除，更改的时候，发送给渲染进程。
+渲染进程修改或删除待解析任务后，向前端发送该消息。
 
 #### 结构
 
@@ -302,7 +290,7 @@ ParseTaskOption
 
 ParseTaskId，目标任务的id，取数据库中generatetasks表该任务行的id列值。
 
-ParseTaskChangeType，更改类型，包括modify，delete三类。
+ParseTaskChangeType，更改类型，取值为 `modify` 或 `delete`。
 
 ParseTaskSourceFile，取数据库中generatetasks表该任务行的sourcefile列值。delete类变更可以不含此字段。
 
@@ -369,11 +357,15 @@ ParseTaskOption，取数据库中generatetasks表该任务行的option列值。d
 
 ### 5.7 解析任务新建信号
 
-### 5.8 发送流程
+`WebApi.parse_task_new()` 提交写入后，先直接向 `window.taskListener.onTaskUpdate` 发送 `ParseTaskCreated`，再向 `queueIn` 发送 `NewParseTask` 唤醒主进程。前端收到的 `Content` 是数组，每项包含 `ParseTaskId`、`ParseTaskSourceFile`、`ParseTaskTargFile` 和 `ParseTaskOption`。
 
-通过evaluate_js，调用前端的window.taskListener.onTaskUpdate函数。该函数的参数是一个字符串类型。直接将消息字符串加到参数里，调用该函数即可。消息由前端负责处理。不要编辑前端内容。
+### 5.8 自动关机结果信号
 
-如果没有写调用时机，就是在渲染进程从queueOut队列里获取对应消息后原封不动转发。如果写了，就是在指定的时机向前端发送。
+渲染进程将第 4.6 节的 `ShutdownAfterTasksResult` 转发给 `window.taskListener.onTaskUpdate`。该监听器派发浏览器事件 `pdfparser-task-shutdown-result`。`PageBase.vue` 收到事件后调用 `window.pywebview.api.get_shutdown_after_tasks()`，用返回状态更新底栏复选框和错误提示。
+
+### 5.9 发送流程
+
+渲染进程通过 `evaluate_js` 调用前端监听器，参数为完整的 JSON 字符串。解析和自动关机消息交给 `window.taskListener.onTaskUpdate`。`ConfigUpdate` 和清理消息交给 `window.configListener.onConfigUpdate`。
 
 ## 6. 主进程处理解析任务流程
 

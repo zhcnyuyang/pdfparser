@@ -42,6 +42,10 @@ export function onTaskUpdate(data: string):void {
     {
         useParseTaskStore().returnTaskToWaiting(jsonObject.Content.ParseTaskId, jsonObject.Content.Error)
     }
+    else if (jsonObject.OutType === 'ShutdownAfterTasksResult')
+    {
+        window.dispatchEvent(new Event('pdfparser-task-shutdown-result'))
+    }
     else if (jsonObject.OutType === 'TaskUpdate')
     {
         const taskStore = useParseTaskStore()

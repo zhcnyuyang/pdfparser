@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from multiprocessing import Array, Queue
+from multiprocessing import Array, Queue, Value
 from ctypes import Structure, c_char, c_double, c_longlong
 from dataclasses import dataclass, field
 import os
@@ -8,6 +8,7 @@ import logging
 import sqlite3
 import sys
 from datetime import datetime
+from enum import IntEnum
 from pathlib import Path
 from threading import Event, Thread
 
@@ -82,6 +83,23 @@ STORAGE_DIR = (
 queueIn, queueOut = None, None
 TaskLeft = False
 Cleaning = False
+
+
+class ShutdownAfterTasks(IntEnum):
+    OFF = 0
+    WAITING = 1
+    ARMED = 2
+    FAILED = 3
+
+
+shutdown_after_tasks = Value("b", ShutdownAfterTasks.OFF)
+
+# Generate tasks stay unfinished through both PDF parsing and file export.
+PENDING_TASKS_SQL = """
+SELECT EXISTS(SELECT 1 FROM generatetasks WHERE status IS NOT 'finish')
+    OR EXISTS(SELECT 1 FROM translatetasks WHERE status IS NOT 'done') AS pending
+"""
+
 
 class _SharedParseTask(Structure):
     _fields_ = [("id", c_longlong), ("progress", c_double), ("stage", c_char * 20)]

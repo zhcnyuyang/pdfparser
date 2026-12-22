@@ -41,7 +41,8 @@ class TrayApplication:
             self.process = self.context.Process(
                 target=run_renderer,
                 args=(self.commands, parse_utilities.queueIn, parse_utilities.queueOut,
-                      parse_utilities.clean_status, parse_utilities.current_parse_tasks),
+                      parse_utilities.clean_status, parse_utilities.current_parse_tasks,
+                      parse_utilities.shutdown_after_tasks),
                 name="PDFParserWindow",
             )
             self.process.start()

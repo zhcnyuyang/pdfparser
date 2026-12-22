@@ -6,7 +6,7 @@
 
 ## 2.函数接口
 
-### 2.1 关机函数
+### 2.1 退出应用函数
 
 #### 参数
 
@@ -18,13 +18,13 @@ shut_down
 
 #### 功能
 
-向queueIn队列发布关机信号。
+向 `queueIn` 发送 `Close`，由主进程退出 PDF Parser。
 
 ### 2.2 解析任务新建函数
 
 #### 参数
 
-一个list[dict]对象，每一项是一个结构体，包含sourcefile，targfile，option三个字段
+一个 `list[dict]` 对象，每项包含 `sourcefile`、`targetfile` 和 `option`。
 
 #### 命名
 
@@ -32,7 +32,7 @@ parse_task_new
 
 #### 功能
 
-遍历参数的list[dict]，每遍历一项，就在generatetasks里新建一行，sourcefile，targfile，option与该项中对应字段一致。status设为waiting。id由sqlite自动填写。其余空着。随后向queueIn管道中发送解析任务新建信号。
+每个任务写入 `generatetasks`，其中 `targetfile` 写入 `targfile` 列，`status` 为 `waiting`，`id` 由 SQLite 分配。如果自动关机状态为 `waiting`，成功创建任务后会将它更新为 `armed`。随后向前端发送 `ParseTaskCreated`，再向 `queueIn` 发送 `NewParseTask`。
 
 ### 2.3 设置提交函数
 
@@ -159,3 +159,26 @@ get_config
 #### 功能
 
 将settings表根据id降序排列，取第一个。返回一个结构体，字段包括storage_dir，option，mineru_dir，auto_clean_day。为表中对应字段的值。
+
+### 2.12 查询自动关机状态
+
+主窗口前端通过 `window.pywebview.api.get_shutdown_after_tasks()` 调用，无参数，返回 `Promise<ShutdownAfterTasksStatus>`。
+
+| 状态 | 含义 |
+| --- | --- |
+| `off` | 自动关机已关闭。应用启动时默认为此状态，成功提交 Windows 关机请求后也切回此状态。 |
+| `waiting` | 已启用，当前队列为空，等待下一批任务。 |
+| `armed` | 已启用，已有任务进入检查范围，等待任务完成并提交关机请求。 |
+| `failed` | 后台检查或关机请求失败，自动关机已经停止，错误已写入程序日志。 |
+
+该状态保存在主进程与主窗口渲染进程共享的内存中。关闭窗口后，只要程序仍在托盘运行，后台便会继续检查。重新启动应用时恢复为 `off`。
+
+### 2.13 设置自动关机
+
+主窗口前端通过 `window.pywebview.api.set_shutdown_after_tasks(enabled)` 调用。参数 `enabled` 必须是布尔值，返回 `Promise<ShutdownAfterTasksStatus>`，状态含义见第 2.12 节。
+
+- `true` 在 Windows 上启用自动关机。已有未完成任务时返回 `armed`，队列为空时返回 `waiting`。已启用时重复传入 `true` 会保留当前状态。
+- `false` 取消等待并返回 `off`。
+- 参数类型不符时抛出 `ValueError`，在 Windows 以外的平台尝试启用时抛出 `RuntimeError`。
+
+后台以 `generatetasks.status = 'finish'` 表示解析和导出都已完成，以 `translatetasks.status = 'done'` 表示翻译任务已完成。自动关机只读取翻译表的状态。处于 `armed` 时，后台等两张表均无未完成任务、没有活动解析任务且清理已结束，再请求 Windows 关机。后台处理结束后发送 [`ShutdownAfterTasksResult`](interface_doc.md#46-自动关机结果信号)。
