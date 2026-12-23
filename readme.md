@@ -250,7 +250,9 @@ uv sync --locked
 python mainframe.py
 ```
 
-也可以直接运行 `uv run --locked python mainframe.py`，由 uv 选择项目环境。第一次启动时按[首次配置模型](#首次配置模型)完成设置。源码版的任务数据库在 `files\data.db`，安装版的数据库在 `%APPDATA%\PdfParser\data.db`。
+也可以直接运行 `uv run --locked python mainframe.py`，由 uv 选择项目环境。第一次启动时按[首次配置模型](#首次配置模型)完成设置。
+
+源码版将任务数据库（`data.db`）、日志（`logs\`）和默认解析缓存放在项目根目录的 `devdatas\` 下，Git 会忽略该目录。`files\` 保留建表脚本和程序资源。EXE 版仍使用 `%APPDATA%\PdfParser\` 存放运行数据。两种模式都可以在「设置」中更改解析缓存目录。
 
 仓库已包含编译好的 `frontpage/`。如果修改了 `frontend/` 中的 Vue 源码，先按下一节安装前端依赖，再执行 `npm.cmd run build --prefix frontend` 更新界面。
 

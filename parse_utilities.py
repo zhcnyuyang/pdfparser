@@ -14,16 +14,14 @@ from threading import Event, Thread
 
 from schema_updates import synchronize_schema
 
-FILES_DIR = (
-    Path(sys.executable).resolve().parent
-    if getattr(sys, "frozen", False)
-    else Path(__file__).resolve().parent
-) / "files"
-DB_DIR = (
-    Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "PdfParser"
-    if getattr(sys, "frozen", False)
-    else FILES_DIR
-)
+if getattr(sys, "frozen", False):
+    FILES_DIR = Path(sys.executable).resolve().parent / "files"
+    DB_DIR = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "PdfParser"
+else:
+    PROJECT_DIR = Path(__file__).resolve().parent
+    FILES_DIR = PROJECT_DIR / "files"
+    DB_DIR = PROJECT_DIR / "devdatas"
+
 DATABASE_FILE = DB_DIR / "data.db"
 DATABASE_SCHEMA_FILE = FILES_DIR / "config.sql"
 LOG_ENABLED = True
@@ -74,11 +72,7 @@ def configure_logging():
     logger.propagate = False
 
 OPTION = "standard"
-STORAGE_DIR = (
-    Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "PdfParser"
-    if getattr(sys, "frozen", False)
-    else FILES_DIR
-)
+STORAGE_DIR = DB_DIR
 
 queueIn, queueOut = None, None
 TaskLeft = False

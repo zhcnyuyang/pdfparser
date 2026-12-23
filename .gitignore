@@ -5,6 +5,7 @@
 /dist/
 /PDFParser/
 /setup/
+/devdatas/
 /files/data.db
 /.build
 /files/logs/
