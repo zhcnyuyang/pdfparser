@@ -78,7 +78,7 @@ def build_windows_installer(metadata: ReleaseMetadata, release: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build the Windows PdfParser release.")
     parser.add_argument(
-        "--windows", action="store_true",
+        "--windows", "--build", action="store_true",
         help="Also build an NSIS installer in the setup directory.",
     )
     parser.add_argument("--kill-lockers", action="store_true", help=argparse.SUPPRESS)
