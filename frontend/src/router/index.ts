@@ -4,6 +4,7 @@ import Homepage from '../views/Homepage.vue'
 import ParseDoing from '../views/ParseDoing.vue'
 import ParseDone from '../views/ParseDone.vue'
 import Settings from '../views/Settings.vue'
+import SettingsModel from '../views/SettingsModel.vue'
 import About from '../views/About.vue'
 import TranslateDoing from "../views/TranslateDoing.vue";
 import TranslateDone from "../views/TranslateDone.vue";
@@ -37,6 +38,13 @@ const router = createRouter({
           path: 'settings',
           name: 'settings',
           component: Settings,
+          children:[
+              {
+                  path: 'settingsmodel',
+                  name: 'settings-model',
+                  component: SettingsModel
+              }
+          ]
         },
         {
           path: 'about',

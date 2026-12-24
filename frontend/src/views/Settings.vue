@@ -79,6 +79,11 @@ async function clean() {
 </script>
 
 <template>
+  <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white m-0" id="breadcrumbbox">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><RouterLink to="/settings">PDF Parser设置</RouterLink></li>
+    </ol>
+  </div>
   <div class="container-fluid" id="maincontent">
     <SectionTitle text="PDF Parser设置" color="purple" />
     <div class="maincard container-fluid rounded-0 shadow-sm border bg-white" id="settingspagemaincard">
