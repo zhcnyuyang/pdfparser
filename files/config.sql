@@ -1,10 +1,14 @@
 --
--- SQLiteStudio v3.4.19 生成的文件，周六 11月 21 20:13:03 2026
+-- SQLiteStudio v3.4.19 生成的文件，周四 12月 24 19:28:36 2026
 --
 -- 所用的文本编码：UTF-8
 --
 PRAGMA foreign_keys = off;
 BEGIN TRANSACTION;
+
+-- 表：AIProviders
+DROP TABLE IF EXISTS AIProviders;
+CREATE TABLE IF NOT EXISTS AIProviders (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL UNIQUE, name TEXT, url TEXT NOT NULL, secretkey TEXT NOT NULL);
 
 -- 表：generatetasks
 DROP TABLE IF EXISTS generatetasks;
@@ -14,6 +18,10 @@ CREATE TABLE IF NOT EXISTS generatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREME
 DROP TABLE IF EXISTS images;
 CREATE TABLE IF NOT EXISTS images (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL UNIQUE, path TEXT NOT NULL UNIQUE, time TEXT NOT NULL, task INTEGER REFERENCES parsetasks (id));
 
+-- 表：models
+DROP TABLE IF EXISTS models;
+CREATE TABLE IF NOT EXISTS models (id INTEGER PRIMARY KEY ASC AUTOINCREMENT UNIQUE NOT NULL, name TEXT NOT NULL, providerid INTEGER REFERENCES AIProviders (id) NOT NULL, interface TEXT DEFAULT OpenAI NOT NULL, CHECK (interface IN ('OpenAI', 'Anthropic', 'Gemini')));
+
 -- 表：parsetasks
 DROP TABLE IF EXISTS parsetasks;
 CREATE TABLE IF NOT EXISTS parsetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT UNIQUE NOT NULL, sourcefile TEXT NOT NULL UNIQUE, targfile TEXT NOT NULL, finish INTEGER DEFAULT (0) NOT NULL, finish_time TEXT, option TEXT NOT NULL DEFAULT standard, last_use_time TEXT, CHECK (finish IN (0, 1)), CHECK (option IN ("standard", "advanced")));
@@ -21,10 +29,11 @@ CREATE TABLE IF NOT EXISTS parsetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT 
 -- 表：settings
 DROP TABLE IF EXISTS settings;
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL, storage_dir TEXT, confirmed_time TEXT NOT NULL, option TEXT NOT NULL DEFAULT standard, mineru_dir TEXT, auto_clean_day INTEGER DEFAULT (15), CHECK (option IN ("standard", "advanced")));
+INSERT INTO settings (id, storage_dir, confirmed_time, option, mineru_dir, auto_clean_day) VALUES (1, 'H:\pdfparser\devdatas', '2026-12-24T15:05:07', 'standard', 'C:\Users\k7805\.mineru', 15);
 
 -- 表：translatetasks
 DROP TABLE IF EXISTS translatetasks;
-CREATE TABLE IF NOT EXISTS translatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL UNIQUE, sourcefile TEXT NOT NULL, targfile TEXT NOT NULL, status TEXT NOT NULL DEFAULT unparsed, starttime TEXT NOT NULL, finishtime TEXT NOT NULL, option TEXT DEFAULT BOTH, relatedparsetaskid INTEGER REFERENCES parsetasks (id) ON DELETE SET NULL, CHECK (option IN ('BOTH', 'TRANSLATEONLY')), CHECK (status IN ('unparsed', 'waiting', 'doing', 'done')));
+CREATE TABLE IF NOT EXISTS translatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL UNIQUE, sourcefile TEXT NOT NULL, targfile TEXT NOT NULL, status TEXT NOT NULL DEFAULT unparsed, starttime TEXT NOT NULL, finishtime TEXT NOT NULL, option TEXT DEFAULT BOTH, relatedparsetaskid INTEGER REFERENCES parsetasks (id) ON DELETE SET NULL, targlanguage TEXT NOT NULL DEFAULT Chinese, config TEXT NOT NULL, CHECK (option IN ('BOTH', 'TRANSLATEONLY')), CHECK (status IN ('unparsed', 'waiting', 'doing', 'done')));
 
 -- 索引：createtime
 DROP INDEX IF EXISTS createtime;
