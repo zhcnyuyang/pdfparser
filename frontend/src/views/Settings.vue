@@ -79,7 +79,7 @@ async function clean() {
 </script>
 
 <template>
-  <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white m-0" id="breadcrumbbox">
+  <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white" id="breadcrumbbox">
     <ol class="breadcrumb">
       <li class="breadcrumb-item"><RouterLink to="/settings">PDF Parser设置</RouterLink></li>
     </ol>
