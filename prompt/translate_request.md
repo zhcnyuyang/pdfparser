@@ -160,3 +160,14 @@ model：是一个结构体，如果mode是standard的话，字段就是：
 
 ## 设置页面
 
+设置页面settings.vue中，“解析选项”模块是设置翻译模型的，有一个简要的介绍，然后一个按钮导航到settings/settingsmodel页面下。对应的是SettingsModel.vue。在这个页面里，负责添加删除以及修改所添加的AI API地址以及其中的模型。并支持测试连通。
+
+## 左侧导航栏说明
+
+左侧的导航栏里，不仅仅在当前处在对应路由的时候高亮，也要在当前处在对应路由的子路由时候高亮。
+
+在有新翻译任务完成但是当前页面并不处在/translatedone中时候，已完成“文档翻译”这一按钮文字末尾显示圆点，进入该页面后消失。
+
+## 通信
+
+翻译任务中，可以创建翻译任务相关的queueIn和queueOut管道，定义好的管道写成文档，记录在prompt/translate_prompt.md中，可以参考prompt/interface_doc.md
