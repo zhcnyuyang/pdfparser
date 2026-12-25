@@ -106,10 +106,6 @@ async function clean() {
             <label v-for="value in ['standard', 'advanced']" :key="value" class="form-check form-check-inline"><input v-model="draft.option" class="form-check-input" type="radio" name="default-option" :value="value" /><span>{{ value }}</span></label>
           </fieldset>
           <fieldset class="mb-4">
-            <legend class="fs-6 fw-semibold">翻译选项</legend>
-            <p class="small text-secondary">设置PDF Parser翻译文档时可供选择的AI服务。</p>
-          </fieldset>
-          <fieldset class="mb-4">
             <legend class="fs-6 fw-semibold">清理选项</legend>
             <p class="small text-secondary">设置PDF Parser自动清理多少天之前的数据。</p>
             <label class="form-check"><input v-model="autoMode" class="form-check-input" type="radio" name="auto-clean" value="never" />从不清理</label>
@@ -123,6 +119,9 @@ async function clean() {
             <button class="btn btn-outline-secondary" type="button" :disabled="!dirty" @click="reset">恢复默认</button>
           </div>
         </fieldset>
+      </form>
+      <form class="normalcard container-lg rounded-0 shadow-sm border bg-white p-4" @submit.prevent="apply">
+        <h2 class="h2 mb-4">文档翻译设置</h2>
       </form>
       <section class="normalcard container-lg rounded-0 shadow-sm border bg-white p-4">
         <h2 class="h2 mb-4">临时文件清理</h2>
