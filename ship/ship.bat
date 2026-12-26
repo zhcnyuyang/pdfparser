@@ -2,7 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 if "%~1"=="--run" goto :ship
 
-pushd "%~dp0." || exit /b 1
+pushd "%~dp0.." || exit /b 1
 set "SHIP_GIT_DIR="
 for /f "delims=" %%D in ('git rev-parse --absolute-git-dir') do set "SHIP_GIT_DIR=%%D"
 if not defined SHIP_GIT_DIR (
