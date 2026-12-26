@@ -109,7 +109,7 @@ function testConnection(model: Model) {
       <li class="breadcrumb-item active" aria-current="page">AI 翻译设置</li>
     </ol>
   </div>
-  <div class="container-fluid" id="maincontent">
+  <div class="container-fluid settings-model-content" id="maincontent">
     <SectionTitle text="AI 翻译设置" color="purple" />
     <div class="d-flex align-items-center flex-wrap gap-2 my-3 w-100">
       <button class="btn btn-primary" :disabled="busy" @click="editProvider()">添加服务商</button>
@@ -178,6 +178,18 @@ function testConnection(model: Model) {
 
 <style scoped>
 @import "../styles/commonstyle.sass";
+
+/* 主窗口和独立设置窗口分别由 #mainframe 和 #app 提供可用高度。 */
+:global(:is(#mainframe, #app):has(> .settings-model-content)) {
+  display: flex;
+  flex-direction: column;
+}
+
+#maincontent {
+  flex: 1 0 auto;
+  min-height: auto;
+}
+
 dialog { width: min(480px, calc(100% - 32px)); }
 dialog::backdrop { background: rgb(0 0 0 / 42%); }
 </style>
