@@ -172,3 +172,6 @@ model：是一个结构体，如果mode是standard的话，字段就是：
 
 翻译任务中，可以创建翻译任务相关的queueIn和queueOut管道，定义好的管道写成文档，记录在prompt/translate_prompt.md中，可以参考prompt/interface_doc.md
 
+## 后续
+
+以上任务执行完成之后，从项目根目录运行 `./ship/ship.bat`

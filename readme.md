@@ -265,9 +265,23 @@ npm.cmd ci --prefix frontend
 uv sync --locked --group build
 ```
 
-准备好依赖后，根据需要选择下面任一构建命令。两种构建都会先编译前端，再打包桌面程序。
+准备好依赖后，即可按下面的步骤打包。构建会先编译前端，再打包桌面程序。
 
 ### 6. 打包 EXE
+
+准备好第 5 步的依赖和 `ship\release.md`，安装 [GitHub CLI](https://cli.github.com/) 并通过 `gh auth login` 登录有仓库发布权限的账号。然后在已激活 `.venv` 的项目根目录运行 `ship\ship.bat`，即可一键打包并发布。
+
+```powershell
+.\ship\ship.bat
+```
+
+脚本会提交并推送当前分支的改动，切换到 `master` 并快进同步远端，然后合并原分支并推送。接着运行 `python build.py --windows` 生成 EXE 和安装包，在 `master` 上提交可纳入版本控制的构建结果并再次推送。
+
+脚本按 `pyproject.toml` 中的版本号创建 `v<版本号>` 标签和同名 GitHub Release，例如 `v0.80.0`。发布说明直接读取 `ship\release.md`，附件使用本次生成在 `setup\` 下的安装包。发布完成后，GitHub Release 标记为 Latest，脚本切回原分支。
+
+当前分支没有改动时，脚本会跳过首次提交。从 `master` 启动时，脚本会直接同步并发布 `master`。遇到合并冲突、推送失败、打包错误、已有同名标签或 GitHub 发布失败时，脚本会停在失败步骤所在的分支。
+
+只需要在本地打包 EXE 时，执行以下命令。
 
 ```powershell
 uv run --locked --group build python build.py
