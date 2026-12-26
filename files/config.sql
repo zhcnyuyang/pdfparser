@@ -33,7 +33,24 @@ INSERT INTO settings (id, storage_dir, confirmed_time, option, mineru_dir, auto_
 
 -- 表：translatetasks
 DROP TABLE IF EXISTS translatetasks;
-CREATE TABLE IF NOT EXISTS translatetasks (id INTEGER PRIMARY KEY ASC AUTOINCREMENT NOT NULL UNIQUE, sourcefile TEXT NOT NULL, targfile TEXT NOT NULL, status TEXT NOT NULL DEFAULT unparsed, starttime TEXT NOT NULL, finishtime TEXT NOT NULL, option TEXT DEFAULT BOTH, relatedparsetaskid INTEGER REFERENCES generatetasks (id) ON DELETE SET NULL, targlanguage TEXT NOT NULL DEFAULT 简体中文, config TEXT NOT NULL, CHECK (option IN ('BOTH', 'TRANSLATEONLY')), CHECK (status IN ('unparsed', 'waiting', 'doing', 'done')));
+CREATE TABLE IF NOT EXISTS translatetasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    sourcefile TEXT NOT NULL,
+    targfile TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'unparsed' CHECK (status IN ('unparsed', 'waiting', 'doing', 'done')),
+    starttime TEXT NOT NULL DEFAULT '',
+    finishtime TEXT NOT NULL DEFAULT '',
+    option TEXT DEFAULT 'BOTH' CHECK (option IN ('BOTH', 'TRANSLATEONLY')),
+    relatedparsetaskid INTEGER REFERENCES generatetasks (id) ON DELETE SET NULL,
+    targlanguage TEXT NOT NULL DEFAULT '简体中文',
+    config TEXT NOT NULL DEFAULT '{}',
+    progress REAL NOT NULL DEFAULT 0,
+    stage TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS translation_queue ON translatetasks (status, id);
+CREATE INDEX IF NOT EXISTS translation_source ON translatetasks (relatedparsetaskid);
 
 -- 索引：createtime
 DROP INDEX IF EXISTS createtime;

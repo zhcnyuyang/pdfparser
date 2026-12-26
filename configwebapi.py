@@ -7,9 +7,10 @@ import sys
 from pathlib import Path
 
 from document_export import EXPORT_FILE_TYPES, EXPORT_FORMATS
+from webapi import ModelApi
 
 
-class ConfigWebApi:
+class ConfigWebApi(ModelApi):
     def __init__(self):
         # pywebview recursively exposes public attributes of js_api.
         self._window = None

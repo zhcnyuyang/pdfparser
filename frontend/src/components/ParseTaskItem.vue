@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useParseTaskStore } from '../stores/taskstore'
-import { parseTaskDelete, parseTaskModify, parseTaskStop } from '../api/taskapi'
+import { createTask, parseTaskDelete, parseTaskModify, parseTaskStop } from '../api/taskapi'
 import { getBridge } from '../api/bridge'
 import ParseTaskInfo from './ParseTaskInfo.vue'
 import pdfIcon from '../assets/pdf.svg'
@@ -64,6 +64,11 @@ function openFile() {
   return Promise.resolve()
 }
 
+function createTranslation() {
+  const current = task.value
+  if (current) void run(() => createTask([current.targetPath], true, current.id))
+}
+
 async function stopTask() {
   if (busy.value || stopping.value) return
   stopping.value = true
@@ -108,6 +113,7 @@ async function stopTask() {
         </div>
       </div>
       <div class="d-flex gap-2 flex-shrink-0">
+        <button v-if="['MD', 'EPUB', 'DOCX'].includes(targetFormat)" class="btn btn-outline-primary action" title="新建翻译任务" aria-label="新建翻译任务" :disabled="busy || stopping" @click="createTranslation"><i class="bi bi-translate"></i></button>
         <button class="btn btn-primary action" :title="status === 'waiting' ? '编辑任务' : '任务属性'" :aria-label="status === 'waiting' ? '编辑任务' : '任务属性'" :disabled="busy" @click="showInfo = true"><i :class="status === 'waiting' ? 'bi bi-pencil-square' : 'bi bi-info-circle'"></i></button>
         <button v-if="status === 'waiting'" class="btn btn-danger action" title="删除任务" aria-label="删除任务" :disabled="busy" @click="run(() => parseTaskDelete(ParseTaskId))"><i class="bi bi-trash"></i></button>
         <button v-if="status === 'doing'" class="btn btn-danger action" :title="stopping ? '正在停止' : '任务停止'" :aria-label="stopping ? '正在停止' : '任务停止'" :aria-busy="stopping" :disabled="busy || stopping" @click="stopTask"><span v-if="stopping" class="spinner-border spinner-border-sm" aria-hidden="true"></span><i v-else class="bi bi-stop-fill"></i></button>

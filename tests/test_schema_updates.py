@@ -20,8 +20,12 @@ class SchemaUpdateTests(unittest.TestCase):
         )
         legacy_schema = "\n".join(
             line.replace("targfile TEXT NOT NULL,", "targfile TEXT NOT NULL UNIQUE,")
-            if line.startswith(legacy_tables) else line
+            if line.startswith(legacy_tables) else line.replace(
+                "relatedparsetaskid INTEGER REFERENCES generatetasks",
+                "relatedparsetaskid INTEGER REFERENCES parsetasks",
+            )
             for line in SCHEMA_FILE.read_text(encoding="utf-8").splitlines()
+            if not line.strip().startswith("config TEXT")
         )
         with closing(sqlite3.connect(database)) as connection, connection:
             connection.executescript(legacy_schema)
@@ -52,7 +56,8 @@ class SchemaUpdateTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT id, status FROM generatetasks").fetchall(), [(9, "finish")])
             self.assertEqual(connection.execute("SELECT task FROM images WHERE id = 5").fetchone(), (7,))
             self.assertEqual(
-                connection.execute("SELECT relatedparsetaskid FROM translatetasks WHERE id = 3").fetchone(), (7,),
+                connection.execute("SELECT relatedparsetaskid, config FROM translatetasks WHERE id = 3").fetchone(),
+                (9, "{}"),
             )
             self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
             connection.execute("INSERT INTO parsetasks (sourcefile, targfile) VALUES ('new.pdf', 'cache.json')")

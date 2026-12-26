@@ -11,3 +11,4 @@
 /files/logs/
 /tests/__pycache__
 /__pycache__
+/parsers/__pycache__/

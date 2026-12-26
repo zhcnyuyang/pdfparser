@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from multiprocessing import Array, Queue, Value
+from contextlib import closing, contextmanager
 from ctypes import Structure, c_char, c_double, c_longlong
 from dataclasses import dataclass, field
 import os
@@ -201,6 +202,15 @@ class CleanCurrentTask:
 
 clean_status = CleanStatus()
 clean_current_task = CleanCurrentTask()
+
+@contextmanager
+def database():
+    with closing(sqlite3.connect(DATABASE_FILE, timeout=30)) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        with connection:
+            yield connection
+
 
 def initialize_queues():
     global queueIn, queueOut

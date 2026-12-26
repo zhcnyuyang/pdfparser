@@ -3,10 +3,12 @@ import {createTask} from "../api/taskapi.ts";
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getBridge } from '../api/bridge'
 import { useParseTaskStore } from '../stores/taskstore.ts'
+import { useTranslateTaskStore } from '../stores/translatetaskstore'
 import type { ShutdownAfterTasksStatus } from '../global'
 
 const pywebviewReady = ref(false)
 const parseTaskStore = useParseTaskStore()
+const translations = useTranslateTaskStore()
 const shutdownStatus = ref<ShutdownAfterTasksStatus>('off')
 const shutdownEnabled = computed(() => shutdownStatus.value === 'waiting' || shutdownStatus.value === 'armed')
 const shutdownUpdating = ref(false)
@@ -70,12 +72,12 @@ onUnmounted(() => {
   <div class="page-shell d-flex">
     <aside class="sidebar bg-primary p-3 d-flex flex-column flex-shrink-0" style="overflow-y: auto">
       <nav class="nav nav-pills flex-column flex-grow-1 gap-1" aria-label="主导航">
-        <button class="nav-link sidebar-button" id="createnew" type="button" :disabled="!pywebviewReady" @click="createTask([])">
+        <button class="nav-link sidebar-button" id="createnew" type="button" :disabled="!pywebviewReady" @click="createTask([], $route.path.startsWith('/translate'))">
           <i class="bi bi-plus-circle" aria-hidden="true"></i>
           <span>新建任务</span>
         </button>
 
-        <splitter class="my-2" />
+        <hr class="my-2" />
 
         <div class="small text-center text-white-50 mt-4 mb-1">通用</div>
         <RouterLink
@@ -96,7 +98,7 @@ onUnmounted(() => {
           <span>关于</span>
         </RouterLink>
 
-        <splitter class="my-2" />
+        <hr class="my-2" />
 
         <div class="small text-center text-white-50 mt-3 mb-1">文档解析</div>
         <RouterLink class="nav-link sidebar-link" to="/parsedoing">
@@ -109,16 +111,17 @@ onUnmounted(() => {
           <i v-if="parseTaskStore.ifnewDone" class="bi bi-circle-fill" style="color: #ffc107;" aria-hidden="true"></i>
         </RouterLink>
 
-        <splitter class="my-2" />
+        <hr class="my-2" />
 
         <div class="small text-center text-white-50 mt-4 mb-1">文档翻译</div>
         <RouterLink class="nav-link sidebar-link" to="/translatedoing">
           <i class="bi bi-translate"></i>
-          <span>进行中（文档翻译）</span>
+          <span>进行中（文档翻译）<b v-if="translations.pending.length">({{ translations.pending.length }})</b></span>
         </RouterLink>
         <RouterLink class="nav-link sidebar-link" to="/translatedone">
           <i class="bi bi-file-earmark-text-fill"></i>
           <span>已完成（文档翻译）</span>
+          <i v-if="translations.newDone" class="bi bi-circle-fill text-warning" aria-label="有新完成的翻译"></i>
         </RouterLink>
 
         <!--关闭按钮，居于左侧导航最底部，高度略高，宽度与链接一致，红底白字，请运行代码提示修改为居于左侧栏最底部-->
@@ -230,7 +233,9 @@ onUnmounted(() => {
   }
 }
 
-splitter {
+.sidebar hr {
+  border: 0;
+  opacity: 1;
   display: block;
   width: 100%;
   height: 1px;

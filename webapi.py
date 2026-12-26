@@ -5,11 +5,98 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
+import translate
 from document_export import EXPORT_FILE_TYPES, EXPORT_FORMATS
+from parse_utilities import database
 
 
-class WebApi:
+class ModelApi:
+    """Model settings shared by the main window and the tray settings window."""
+
+    def list_providers(self) -> list[dict]:
+        with database() as connection:
+            providers = {
+                row["id"]: dict(row, models=[])
+                for row in connection.execute("SELECT id, name, url FROM AIProviders ORDER BY id")
+            }
+            for row in connection.execute("SELECT id, name, interface, providerid FROM models ORDER BY id"):
+                providers[row["providerid"]]["models"].append(dict(row))
+        return list(providers.values())
+
+    def save_provider(self, provider: dict) -> int:
+        name = provider["name"].strip()
+        url = provider["url"].strip().rstrip("/")
+        parts = urlsplit(url)
+        if (not name or parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.username is not None or parts.query or parts.fragment):
+            raise ValueError("请输入服务商名称和有效的 HTTP 或 HTTPS 接口地址。")
+        key = provider.get("secretkey", "").strip()
+        with database() as connection:
+            if not provider.get("id"):
+                return connection.execute(
+                    "INSERT INTO AIProviders(name, url, secretkey) VALUES (?, ?, ?)", (name, url, key),
+                ).lastrowid
+            updated = connection.execute(
+                "UPDATE AIProviders SET name=?, url=?, secretkey=coalesce(nullif(?, ''), secretkey) WHERE id=?",
+                (name, url, key, provider["id"]),
+            )
+            if not updated.rowcount:
+                raise ValueError("服务商不存在。")
+            return provider["id"]
+
+    def save_model(self, model: dict) -> int:
+        name = model["name"].strip()
+        interface = model.get("interface", "OpenAI")
+        if interface == "OpenAPI":
+            interface = "OpenAI"
+        if not name or interface not in ("OpenAI", "Anthropic", "Gemini"):
+            raise ValueError("请输入模型名称并选择接口类型。")
+        fields = (name, model["providerid"], interface)
+        with database() as connection:
+            if not model.get("id"):
+                return connection.execute(
+                    "INSERT INTO models(name, providerid, interface) VALUES (?, ?, ?)", fields,
+                ).lastrowid
+            updated = connection.execute(
+                "UPDATE models SET name=?, providerid=?, interface=? WHERE id=?", (*fields, model["id"]),
+            )
+            if not updated.rowcount:
+                raise ValueError("模型不存在。")
+            return model["id"]
+
+    def _delete_models(self, connection, ids: set[int]) -> None:
+        for row in connection.execute("SELECT config FROM translatetasks WHERE status != 'done'"):
+            try:
+                used = translate.model_ids(json.loads(row["config"]))
+            except ValueError:
+                continue
+            if ids & used:
+                raise ValueError("有未完成的翻译任务正在使用该模型。")
+        connection.executemany("DELETE FROM models WHERE id=?", [(model_id,) for model_id in ids])
+
+    def delete_provider(self, provider_id: int) -> None:
+        with database() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute("SELECT id FROM models WHERE providerid=?", (provider_id,))
+            self._delete_models(connection, {row["id"] for row in rows})
+            connection.execute("DELETE FROM AIProviders WHERE id=?", (provider_id,))
+
+    def delete_model(self, model_id: int) -> None:
+        with database() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._delete_models(connection, {model_id})
+
+    def test_model(self, model_id: int, effort: str = "") -> None:
+        from langchain import test_model
+
+        with database() as connection:
+            model = translate.load_models(connection, {model_id})[model_id]
+        test_model(model, effort)
+
+
+class WebApi(ModelApi):
     def __init__(self):
         # pywebview recursively exposes public attributes of js_api.
         self._window = None
@@ -29,28 +116,12 @@ class WebApi:
         self._send_to_frontend(json.dumps({"OutType": out_type, "Content": content}), callback=callback)
 
     def _execute(self, sql, parameters=(), *, many=False):
-        import sqlite3
-
-        import parse_utilities
-
-        connection = sqlite3.connect(parse_utilities.DATABASE_FILE, timeout=30)
-        try:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA foreign_keys = ON")
-            with connection:
-                if many:
-                    rows = []
-                    for parameter in parameters:
-                        cursor = connection.execute(sql, parameter)
-                        if cursor.description is not None:
-                            rows.extend(dict(row) for row in cursor.fetchall())
-                    return rows
-                else:
-                    cursor = connection.execute(sql, parameters)
-                if cursor.description is not None:
-                    return [dict(row) for row in cursor.fetchall()]
-        finally:
-            connection.close()
+        with database() as connection:
+            if many:
+                return [dict(row) for args in parameters for row in connection.execute(sql, args)]
+            cursor = connection.execute(sql, parameters)
+            if cursor.description is not None:
+                return [dict(row) for row in cursor]
 
     def _send(self, in_type, content=None):
         import parse_utilities
@@ -101,7 +172,7 @@ class WebApi:
             raise RuntimeError("Window is not initialized")
         selected = self._window.create_file_dialog(
             allow_multiple=True,
-            file_types=("PDF files (*.pdf)",),
+            file_types=("支持的文档 (*.pdf;*.md;*.docx;*.epub)",),
         )
         return [str(Path(path).resolve()) for path in selected or ()]
 
@@ -199,29 +270,75 @@ class WebApi:
                 "folders": sorted(folders, key=lambda item: item["name"].casefold())}
 
     def parse_task_new(self, tasks: list[dict]) -> None:
+        self.create_tasks(tasks, [])
+
+    def create_tasks(self, parses: list[dict], translations: list[dict]) -> None:
         from parse_utilities import ShutdownAfterTasks, shutdown_after_tasks
 
-        parameters = [
-            (task["sourcefile"], task["targetfile"], task["option"])
-            for task in tasks
-        ]
         with shutdown_after_tasks.get_lock():
-            rows = self._execute(
-                "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
-                "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
-                parameters,
-                many=True,
-            )
-            if rows and shutdown_after_tasks.value == ShutdownAfterTasks.WAITING:
+            with database() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                rows = []
+                for task in parses:
+                    translate.check_output(connection, Path(task["targetfile"]))
+                    row = connection.execute(
+                        "INSERT INTO generatetasks (sourcefile, targfile, option, status) "
+                        "VALUES (?, ?, ?, 'waiting') RETURNING id, sourcefile, targfile, option",
+                        (task["sourcefile"], task["targetfile"], task["option"]),
+                    ).fetchone()
+                    rows.append(dict(row))
+                for task in translations:
+                    translate.enqueue(connection, task, rows)
+            if (rows or translations) and shutdown_after_tasks.value == ShutdownAfterTasks.WAITING:
                 shutdown_after_tasks.value = ShutdownAfterTasks.ARMED
-        self._notify_frontend("ParseTaskCreated", [{
-            "ParseTaskId": row["id"],
-            "ParseTaskSourceFile": row["sourcefile"],
-            "ParseTaskTargFile": row["targfile"],
-            "ParseTaskOption": row["option"],
-        } for row in rows])
-        self._send("NewParseTask")
+        if rows:
+            self._notify_frontend("ParseTaskCreated", [{
+                "ParseTaskId": row["id"],
+                "ParseTaskSourceFile": row["sourcefile"],
+                "ParseTaskTargFile": row["targfile"],
+                "ParseTaskOption": row["option"],
+            } for row in rows])
+            self._send("NewParseTask")
+        if translations:
+            self._send("NewTranslateTask")
+            self._notify_frontend("TranslateTaskUpdate", {})
 
+    def translate_task_list(self, before: int = 0, through: int = 0) -> list[dict]:
+        if before:
+            rows = self._execute(
+                "SELECT * FROM translatetasks WHERE status='done' AND id < ? ORDER BY id DESC LIMIT 20",
+                (before,),
+            )
+        else:
+            rows = self._execute(
+                "SELECT * FROM translatetasks WHERE status != 'done' OR id >= ? OR id IN "
+                "(SELECT id FROM translatetasks WHERE status='done' ORDER BY id DESC LIMIT 50) ORDER BY id DESC",
+                (through or None,),
+            )
+        for row in rows:
+            try:
+                row["config"] = json.loads(row["config"])
+            except ValueError:
+                row["config"] = {}
+        return rows
+
+    def translate_task_delete(self, task_id: int) -> None:
+        rows = self._execute(
+            "DELETE FROM translatetasks WHERE id=? AND status IN ('unparsed','waiting') RETURNING id", (task_id,),
+        )
+        if not rows:
+            raise ValueError("只能删除尚未开始的翻译任务。")
+        translate.clear_checkpoint(rows[0]["id"])
+        self._notify_frontend("TranslateTaskUpdate", {})
+
+    def translate_task_retry(self, task_id: int) -> None:
+        rows = self._execute(
+            "UPDATE translatetasks SET error='' WHERE id=? AND status='waiting' AND error != '' RETURNING id",
+            (task_id,),
+        )
+        if rows:
+            self._send("NewTranslateTask")
+            self._notify_frontend("TranslateTaskUpdate", {})
 
     def config_system(self, config: dict) -> None:
         from datetime import datetime
@@ -246,32 +363,48 @@ class WebApi:
         }, callback="window.configListener.onConfigUpdate")
 
     def parse_task_modify(self, task: dict) -> None:
-        rows = self._execute(
-            "UPDATE generatetasks SET sourcefile = ?, targfile = ?, option = ? "
-            "WHERE id = ? AND status = 'waiting' "
-            "RETURNING id, sourcefile, targfile, option",
-            (task["sourcefile"], task["targfile"], task["option"], task["id"]),
-        )
-        if rows:
-            row = rows[0]
-            self._notify_frontend("TaskUpdate", [{
-                "ParseTaskId": row["id"],
-                "ParseTaskChangeType": "modify",
-                "ParseTaskSourceFile": row["sourcefile"],
-                "ParseTaskTargFile": row["targfile"],
-                "ParseTaskOption": row["option"],
-            }])
+        with database() as connection:
+            row = connection.execute(
+                "UPDATE generatetasks SET sourcefile = ?, targfile = ?, option = ? "
+                "WHERE id = ? AND status = 'waiting' RETURNING id, sourcefile, targfile, option",
+                (task["sourcefile"], task["targfile"], task["option"], task["id"]),
+            ).fetchone()
+            if not row:
+                return
+            translate.check_output(connection, Path(row["targfile"]), parse_id=row["id"])
+            linked = connection.execute(
+                "UPDATE translatetasks SET sourcefile=? WHERE relatedparsetaskid=? AND status='unparsed' "
+                "RETURNING targfile", (row["targfile"], row["id"]),
+            ).fetchall()
+            for translation in linked:
+                translate.check_paths(Path(row["targfile"]), Path(translation["targfile"]))
+        if linked:
+            self._notify_frontend("TranslateTaskUpdate", {})
+        self._notify_frontend("TaskUpdate", [{
+            "ParseTaskId": row["id"],
+            "ParseTaskChangeType": "modify",
+            "ParseTaskSourceFile": row["sourcefile"],
+            "ParseTaskTargFile": row["targfile"],
+            "ParseTaskOption": row["option"],
+        }])
 
     def parse_task_delete(self, task_id: int) -> None:
-        rows = self._execute(
-            "DELETE FROM generatetasks WHERE id = ? AND status = 'waiting' RETURNING id",
-            (task_id,),
-        )
-        if rows:
-            self._notify_frontend("TaskUpdate", [{
-                "ParseTaskId": rows[0]["id"],
-                "ParseTaskChangeType": "delete",
-            }])
+        with database() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not connection.execute(
+                "SELECT 1 FROM generatetasks WHERE id=? AND status='waiting'", (task_id,),
+            ).fetchone():
+                return
+            removed = connection.execute(
+                "DELETE FROM translatetasks WHERE relatedparsetaskid=? AND status='unparsed'", (task_id,),
+            ).rowcount
+            connection.execute("DELETE FROM generatetasks WHERE id=?", (task_id,))
+        if removed:
+            self._notify_frontend("TranslateTaskUpdate", {})
+        self._notify_frontend("TaskUpdate", [{
+            "ParseTaskId": task_id,
+            "ParseTaskChangeType": "delete",
+        }])
 
     def parse_task_stop(self, task_id: int) -> None:
         import parse_utilities

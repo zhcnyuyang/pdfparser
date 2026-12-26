@@ -40,7 +40,7 @@ export default defineComponent({
   @drop.prevent="dropFiles"
 >
   <div class="small text-secondary mb-2" role="status">
-    {{ waitingForPaths ? '正在读取文件路径…' : dragDepth > 0 ? '松开鼠标以添加解析任务' : '可将 PDF 文件拖放到此页面添加任务。' }}
+    {{ waitingForPaths ? '正在读取文件路径…' : dragDepth > 0 ? '松开鼠标以添加任务' : '可拖入 PDF、MD、DOCX 或 EPUB 文件添加任务。' }}
   </div>
   <div v-if="error" class="alert alert-danger w-100" role="alert">{{ error }}</div>
   <SectionTitle text="正在解析" color="red"/>

@@ -1,8 +1,13 @@
 import { type Task, useParseTaskStore } from '../stores/taskstore.ts'
 import router from '../router'
+import { onTranslateTaskUpdate } from './translatetasklistener'
 
 export function onTaskUpdate(data: string):void {
     let jsonObject:any = JSON.parse(data);
+    if (jsonObject.OutType?.startsWith('TranslateTask')) {
+        onTranslateTaskUpdate(jsonObject)
+        return
+    }
     if (jsonObject.OutType === 'ParseTaskStart')
     {
         const taskStore = useParseTaskStore()

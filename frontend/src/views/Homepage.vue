@@ -28,7 +28,7 @@ const { busy, dragDepth, error, waitingForPaths, addTask, dragEnter, dragOver, d
     >
       <i class="bi bi-plus-lg add-task-icon" aria-hidden="true"></i>
       <span class="add-task-label">添加任务</span>
-      <span class="text-secondary mt-2">{{ waitingForPaths ? '正在读取文件路径…' : '点击添加，或将 PDF 文件拖放到这里' }}</span>
+      <span class="text-secondary mt-2">{{ waitingForPaths ? '正在读取文件路径…' : '点击添加，或将 PDF、Markdown、DOCX、EPUB 文件拖放到这里' }}</span>
     </button>
     <div v-if="error" class="alert alert-danger w-100 mt-3 mb-0" role="alert">{{ error }}</div>
   </div>
