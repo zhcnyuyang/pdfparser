@@ -1,13 +1,20 @@
 @echo off
-setlocal EnableExtensions DisableDelayedExpansion
+setlocal EnableExtensions EnableDelayedExpansion
+rem Explorer opens a temporary cmd /c window. Keep the final message visible.
+set "SHIP_PAUSE="
+set "SHIP_LAUNCH=!cmdcmdline!"
+if not "!SHIP_LAUNCH: /c =!"=="!SHIP_LAUNCH!" if not defined CI set "SHIP_PAUSE=1"
+setlocal DisableDelayedExpansion
 if "%~1"=="--run" goto :ship
+if /i "%~1"=="--no-pause" set "SHIP_PAUSE="
 
-pushd "%~dp0.." || exit /b 1
+pushd "%~dp0.." || goto :startup_failed
 set "SHIP_GIT_DIR="
 for /f "delims=" %%D in ('git rev-parse --absolute-git-dir') do set "SHIP_GIT_DIR=%%D"
 if not defined SHIP_GIT_DIR (
+    >&2 echo Could not find the Git repository. Check that Git is installed and available on PATH.
     popd
-    exit /b 1
+    goto :startup_failed
 )
 
 rem Keep the running batch file available when Git replaces the working tree.
@@ -17,7 +24,7 @@ mkdir "%SHIP_DIR%" 2>nul
 if errorlevel 1 (
     >&2 echo Could not create the ship directory. Check whether another ship is running: "%SHIP_DIR%"
     popd
-    exit /b 1
+    goto :startup_failed
 )
 
 set "SHIP_RESULT=0"
@@ -28,8 +35,13 @@ set "SHIP_RESULT=0"
     rd "%SHIP_DIR%"
     popd
     setlocal EnableDelayedExpansion
+    if defined SHIP_PAUSE pause
     exit /b !SHIP_RESULT!
 )
+
+:startup_failed
+if defined SHIP_PAUSE pause
+exit /b 1
 
 :ship
 set "SOURCE_BRANCH="
@@ -71,6 +83,27 @@ if errorlevel 1 (
 )
 set "GH_PROMPT_DISABLED=1"
 
+set "STEP=checking Windows build tools"
+for %%T in (uv.exe node.exe npm.cmd) do (
+    where.exe %%T >nul 2>&1
+    if errorlevel 1 (
+        >&2 echo Could not find %%T on PATH. Install uv and Node.js before running ship.bat.
+        goto :failed
+    )
+)
+rem Use a dedicated environment even if another Python is active or in use.
+set "VIRTUAL_ENV="
+set "PYTHONHOME="
+set "PYTHONPATH="
+set "UV_PROJECT_ENVIRONMENT=build\.venv-ship"
+set "SHIP_PYTHON=%UV_PROJECT_ENVIRONMENT%\Scripts\python.exe"
+set "STEP=preparing the Windows build environment"
+uv.exe sync --locked --group build || goto :failed
+if not exist "frontend\node_modules" (
+    set "STEP=installing the frontend dependencies"
+    call npm.cmd ci --prefix frontend || goto :failed
+)
+
 if "!SOURCE_BRANCH!"=="master" (
     call :sync_master || goto :failed
     call :commit_source || goto :failed
@@ -94,7 +127,7 @@ set "STEP=pushing master before the build"
 git push --no-follow-tags --recurse-submodules=no -- "!MASTER_REMOTE!" refs/heads/master:refs/heads/master || goto :failed
 
 set "STEP=building the Windows release"
-python build.py --windows || goto :failed
+"%SHIP_PYTHON%" build.py --windows || goto :failed
 if not exist "!INSTALLER!" (
     >&2 echo The build did not produce "!INSTALLER!".
     goto :failed
@@ -129,7 +162,7 @@ if not exist "!RELEASE_NOTES!" (
 )
 set "RELEASE_TAG="
 set "INSTALLER="
-for /f "tokens=1,2" %%V in ('python -B -c "from release import read_release_metadata; metadata = read_release_metadata(); print(metadata.version, metadata.windows_basename)"') do (
+for /f "tokens=1,2" %%V in ('%SHIP_PYTHON% -B -c "from release import read_release_metadata; metadata = read_release_metadata(); print(metadata.version, metadata.windows_basename)"') do (
     set "RELEASE_TAG=v%%V"
     set "INSTALLER=setup\%%W.exe"
 )

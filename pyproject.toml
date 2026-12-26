@@ -34,6 +34,7 @@ required-version = ">=0.12"
 exclude-dependencies = [
     { package = { name = "mineru" }, dependencies = ["onnxruntime", "mineru"] },
     { package = { name = "magika" }, dependencies = ["onnxruntime"] },
+    { package = { name = "chromadb" }, dependencies = ["onnxruntime"] },
 ]
 
 [dependency-groups]

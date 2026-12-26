@@ -273,10 +273,12 @@ uv sync --locked --group build
 
 ### 6. 打包 EXE
 
-准备好第 5 步的依赖和 `ship\release.md`，安装 [GitHub CLI](https://cli.github.com/) 并通过 `gh auth login` 登录有仓库发布权限的账号。然后在已激活 `.venv` 的项目根目录运行 `ship\ship.bat`，即可一键打包并发布。
+安装 Git、uv、第 5 步所需的 Node.js 和 [GitHub CLI](https://cli.github.com/)，通过 `gh auth login` 登录有仓库发布权限的账号。确认版本号、`uv.lock` 和 `ship\release.md` 已更新后，在资源管理器中双击 **`ship\ship.bat`** 即可一键打包并发布。双击会提交并推送当前改动，请先检查工作区。
+
+脚本自动进入项目根目录，用 uv 在 `build\.venv-ship` 中准备独立的打包环境，并在缺少 `frontend\node_modules` 时安装前端依赖。无需手动激活 `.venv`。双击运行结束后，按任意键关闭窗口。也可以在项目根目录的终端中运行以下命令跳过等待。
 
 ```powershell
-.\ship\ship.bat
+.\ship\ship.bat --no-pause
 ```
 
 脚本会提交并推送当前分支的改动，切换到 `master` 并快进同步远端，然后合并原分支并推送。接着运行 `python build.py --windows` 生成 EXE 和安装包，在 `master` 上提交可纳入版本控制的构建结果并再次推送。
