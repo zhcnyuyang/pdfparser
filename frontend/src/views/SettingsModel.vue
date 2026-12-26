@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import SectionTitle from '../components/SectionTitle.vue'
+import ModelDiscovery from '../components/ModelDiscovery.vue'
 import {
-  deleteModel, deleteProvider, listProviders, saveModel, saveProvider, testModel,
+  deleteModel, deleteProvider, listProviders, normalizeProviderUrl, saveModel, saveProvider, testModel,
   type Model, type ModelInput, type Provider, type ProviderInput
 } from '../api/translatetaskapi'
 
@@ -12,6 +13,9 @@ type Editor =
 
 const providers = ref<Provider[]>([])
 const editor = ref<Editor>()
+const fetchAfterSave = ref(true)
+const discovering = ref<Provider>()
+const notice = ref<{ providerId: number; text: string }>()
 const dialog = ref<HTMLDialogElement>()
 const busy = ref(false)
 const testing = ref<number>()
@@ -47,16 +51,30 @@ async function openEditor(draft: Editor) {
 }
 
 function editProvider(provider?: Provider) {
+  fetchAfterSave.value = true
   void openEditor({
     kind: 'provider',
     data: { id: provider?.id, name: provider?.name ?? '', url: provider?.url ?? '', secretkey: '' }
   })
 }
 
+async function normalizeUrl(provider: ProviderInput, event: Event) {
+  // Clean a pasted URL immediately, and let typed URLs finish before normalizing.
+  if (event.type === 'input' && (event as InputEvent).inputType !== 'insertFromPaste') return
+  const url = provider.url
+  if (!url) return
+  try {
+    const base = await normalizeProviderUrl(url)
+    if (provider.url === url) provider.url = base
+  } catch {
+    // Keep an unfinished URL editable. Saving runs the same validation.
+  }
+}
+
 function editModel(provider: Provider, model?: Model) {
   void openEditor({
     kind: 'model',
-    data: { id: model?.id, name: model?.name ?? '', interface: model?.interface ?? 'OpenAI', providerid: provider.id }
+    data: { id: model?.id, name: model?.name ?? '', interface: model?.interface ?? 'auto', providerid: provider.id }
   })
 }
 
@@ -70,11 +88,34 @@ function save() {
   const draft = editor.value
   if (!draft) return
   void run(async () => {
-    if (draft.kind === 'provider') await saveProvider(draft.data)
-    else await saveModel(draft.data)
+    let discoverId: number | undefined
+    if (draft.kind === 'provider') {
+      const id = await saveProvider(draft.data)
+      if (!draft.data.id && fetchAfterSave.value) discoverId = id
+    } else {
+      await saveModel(draft.data)
+    }
     closeEditor()
+    notice.value = undefined
     await refresh()
+    if (discoverId) discovering.value = providers.value.find(provider => provider.id === discoverId)
   })
+}
+
+function startDiscovery(provider: Provider) {
+  error.value = ''
+  notice.value = undefined
+  discovering.value = provider
+}
+
+function closeDiscovery(message?: string) {
+  if (message && discovering.value) notice.value = { providerId: discovering.value.id, text: message }
+  discovering.value = undefined
+}
+
+function modelsAdded(count: number) {
+  closeDiscovery(count ? `已添加 ${count} 个模型。` : '没有需要添加的新模型。')
+  void run(refresh)
 }
 
 function removeProvider(provider: Provider) {
@@ -122,10 +163,12 @@ function testConnection(model: Model) {
           <h2 class="h5 mb-1">{{ provider.name }}</h2>
           <div class="small text-secondary">{{ provider.url }}</div>
         </div>
+        <button class="btn btn-sm btn-outline-primary" :disabled="busy" @click="startDiscovery(provider)">刷新模型</button>
         <button class="btn btn-sm btn-primary" :disabled="busy" @click="editModel(provider)">添加模型</button>
         <button class="btn btn-sm btn-outline-secondary" :disabled="busy" @click="editProvider(provider)">编辑服务商</button>
         <button class="btn btn-sm btn-outline-danger" :disabled="busy" @click="removeProvider(provider)">删除服务商</button>
       </header>
+      <p v-if="notice?.providerId === provider.id" class="small text-secondary mt-2 mb-0" role="status">{{ notice.text }}</p>
       <div v-for="model in provider.models" :key="model.id" class="d-flex align-items-center flex-wrap gap-2 border-top mt-3 pt-3">
         <span class="text-break">{{ model.name }}</span>
         <span class="small text-secondary me-auto">{{ model.interface }}</span>
@@ -138,6 +181,8 @@ function testConnection(model: Model) {
       </div>
     </section>
 
+    <ModelDiscovery v-if="discovering" :provider="discovering" @close="closeDiscovery" @added="modelsAdded" />
+
     <dialog ref="dialog" class="border-0 rounded shadow p-4" aria-labelledby="editor-title" @cancel.prevent="!busy && closeEditor()">
       <form v-if="editor" @submit.prevent="save">
         <h2 id="editor-title" class="h5 mb-3">{{ editor.data.id ? '编辑' : '添加' }}{{ editor.kind === 'provider' ? '服务商' : '模型' }}</h2>
@@ -146,10 +191,17 @@ function testConnection(model: Model) {
             <label class="form-label" for="provider-name">服务商名称</label>
             <input id="provider-name" v-model.trim="editor.data.name" class="form-control mb-3" required autofocus />
             <label class="form-label" for="provider-url">API 地址</label>
-            <input id="provider-url" v-model.trim="editor.data.url" type="url" pattern="https?://.+" class="form-control mb-3" required />
+            <input id="provider-url" v-model.trim="editor.data.url" type="text" inputmode="url" class="form-control"
+                   required aria-describedby="provider-url-hint" @input="normalizeUrl(editor.data, $event)"
+                   @change="normalizeUrl(editor.data, $event)" />
+            <div id="provider-url-hint" class="form-text mb-3">可粘贴完整请求地址，系统会自动去除接口后缀和查询参数。</div>
             <label class="form-label" for="provider-key">API 密钥</label>
             <input id="provider-key" v-model.trim="editor.data.secretkey" type="password" class="form-control mb-3"
                    autocomplete="new-password" :placeholder="editor.data.id ? '留空可沿用已保存的密钥' : ''" />
+            <label v-if="!editor.data.id" class="form-check mb-3">
+              <input v-model="fetchAfterSave" type="checkbox" class="form-check-input" />
+              保存后获取模型列表
+            </label>
           </template>
           <template v-else>
             <label class="form-label" for="model-provider">服务商</label>
@@ -160,6 +212,7 @@ function testConnection(model: Model) {
             <input id="model-name" v-model.trim="editor.data.name" class="form-control mb-3" required autofocus />
             <label class="form-label" for="model-interface">请求接口</label>
             <select id="model-interface" v-model="editor.data.interface" class="form-select mb-3">
+              <option value="auto">自动匹配</option>
               <option value="OpenAI">OpenAI（OpenAPI）</option>
               <option>Anthropic</option>
               <option>Gemini</option>

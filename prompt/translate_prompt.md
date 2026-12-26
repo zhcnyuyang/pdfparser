@@ -53,3 +53,7 @@ PDF 尚未导出时，翻译任务为 `unparsed`。导出完成后，主进程�
 ## 模型设置
 
 主窗口和独立设置窗口都提供 `list_providers()`、`save_provider(provider)`、`delete_provider(id)`、`save_model(model)`、`delete_model(id)`、`test_model(id, effort)`。服务商列表包含各自的模型。编辑服务商时密钥留空沿用原值，列表和任务消息中均省略密钥。接口名称为 `OpenAI`（兼容 `OpenAPI`）、`Anthropic` 或 `Gemini`。
+
+- `normalize_provider_url(url)` 去除具体调用路径、查询参数和片段，保留网关路径和版本号。保存和请求时使用相同规则。
+- 新建服务商后可跳过获取列表。自动获取和手动刷新都调用 `discover_models(provider_id)`，按 OpenAI 格式请求 `GET {基础地址}/models`。仅返回该服务商尚未添加的模型名称和建议接口。空数组表示没有新增模型，`null` 表示未获取到列表。跳过或请求失败均保留已保存的服务商。
+- `add_models(provider_id, names)` 批量添加勾选的模型并返回实际新增数量。批量添加和手动选择 `auto` 时，优先沿用同一服务商下同系列模型的接口，其次按名称中的 Claude 或 Anthropic、Gemini 依次匹配，默认使用 OpenAI。手动指定接口时使用所选值。

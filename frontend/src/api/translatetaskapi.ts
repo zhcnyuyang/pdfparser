@@ -16,7 +16,8 @@ export interface Model {
 }
 
 export type ProviderInput = Omit<Provider, 'id' | 'models'> & { id?: number; secretkey: string }
-export type ModelInput = Omit<Model, 'id'> & { id?: number }
+export type ModelInput = Omit<Model, 'id' | 'interface'> & { id?: number; interface: Model['interface'] | 'auto' }
+export type DiscoveredModel = Pick<Model, 'name' | 'interface'>
 export type ModelChoice = { modelid: number; effort: string }
 export type TranslationConfig =
   | { mode: 'standard'; model: ModelChoice }
@@ -49,8 +50,11 @@ export function createTasks(parses: ApiParseTaskInput[], translations: Translati
 }
 
 export function listProviders() { return getBridge().list_providers() }
+export function normalizeProviderUrl(url: string) { return getBridge().normalize_provider_url(url) }
 export function saveProvider(provider: ProviderInput) { return getBridge().save_provider(provider) }
 export function deleteProvider(id: number) { return getBridge().delete_provider(id) }
+export function discoverModels(providerId: number) { return getBridge().discover_models(providerId) }
+export function addModels(providerId: number, names: string[]) { return getBridge().add_models(providerId, names) }
 export function saveModel(model: ModelInput) { return getBridge().save_model(model) }
 export function deleteModel(id: number) { return getBridge().delete_model(id) }
 export function testModel(id: number, effort = '') { return getBridge().test_model(id, effort) }

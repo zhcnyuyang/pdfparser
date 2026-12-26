@@ -5,10 +5,10 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import translate
 from document_export import EXPORT_FILE_TYPES, EXPORT_FORMATS
+from model_settings import ModelInterfaces, normalize_provider_url
 from parse_utilities import database
 
 
@@ -25,13 +25,14 @@ class ModelApi:
                 providers[row["providerid"]]["models"].append(dict(row))
         return list(providers.values())
 
+    def normalize_provider_url(self, url: str) -> str:
+        return normalize_provider_url(url)
+
     def save_provider(self, provider: dict) -> int:
         name = provider["name"].strip()
-        url = provider["url"].strip().rstrip("/")
-        parts = urlsplit(url)
-        if (not name or parts.scheme not in ("http", "https") or not parts.hostname
-                or parts.username is not None or parts.query or parts.fragment):
-            raise ValueError("请输入服务商名称和有效的 HTTP 或 HTTPS 接口地址。")
+        if not name:
+            raise ValueError("请输入服务商名称。")
+        url = normalize_provider_url(provider["url"])
         key = provider.get("secretkey", "").strip()
         with database() as connection:
             if not provider.get("id"):
@@ -46,15 +47,63 @@ class ModelApi:
                 raise ValueError("服务商不存在。")
             return provider["id"]
 
+    def _saved_models(self, connection, provider_id: int):
+        return connection.execute(
+            "SELECT name, interface FROM models WHERE providerid=? ORDER BY id DESC", (provider_id,),
+        ).fetchall()
+
+    def _new_models(self, connection, provider_id: int, names: list[str]) -> list[dict]:
+        saved = self._saved_models(connection, provider_id)
+        seen = {row["name"].strip().casefold() for row in saved}
+        interfaces = ModelInterfaces(saved)
+        candidates = []
+        for name in names:
+            name = name.strip()
+            if not name or name.casefold() in seen:
+                continue
+            seen.add(name.casefold())
+            candidates.append({"name": name, "interface": interfaces.choose(name)})
+        return candidates
+
+    def discover_models(self, provider_id: int) -> list[dict] | None:
+        from langchain import fetch_model_names
+
+        with database() as connection:
+            provider = connection.execute(
+                "SELECT url, secretkey FROM AIProviders WHERE id=?", (provider_id,),
+            ).fetchone()
+        if provider is None:
+            raise ValueError("服务商不存在。")
+        names = fetch_model_names(provider["url"], provider["secretkey"])
+        if names is None:
+            return None
+        with database() as connection:
+            return self._new_models(connection, provider_id, names)
+
+    def add_models(self, provider_id: int, names: list[str]) -> int:
+        # The other settings window may have added some names since the preview.
+        with database() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if not connection.execute("SELECT 1 FROM AIProviders WHERE id=?", (provider_id,)).fetchone():
+                raise ValueError("服务商不存在。")
+            models = self._new_models(connection, provider_id, names)
+            connection.executemany(
+                "INSERT INTO models(name, providerid, interface) VALUES (?, ?, ?)",
+                [(model["name"], provider_id, model["interface"]) for model in models],
+            )
+            return len(models)
+
     def save_model(self, model: dict) -> int:
         name = model["name"].strip()
-        interface = model.get("interface", "OpenAI")
+        interface = model.get("interface", "auto")
         if interface == "OpenAPI":
             interface = "OpenAI"
-        if not name or interface not in ("OpenAI", "Anthropic", "Gemini"):
+        if not name or interface not in ("auto", "OpenAI", "Anthropic", "Gemini"):
             raise ValueError("请输入模型名称并选择接口类型。")
-        fields = (name, model["providerid"], interface)
         with database() as connection:
+            if interface == "auto":
+                interface = ModelInterfaces(self._saved_models(connection, model["providerid"])).choose(name)
+            fields = (name, model["providerid"], interface)
             if not model.get("id"):
                 return connection.execute(
                     "INSERT INTO models(name, providerid, interface) VALUES (?, ?, ?)", fields,

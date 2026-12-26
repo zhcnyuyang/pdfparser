@@ -21,13 +21,15 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from uuid import uuid4
 
 import requests
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import SimpleChatModel
 from pydantic import SecretStr
+
+from model_settings import api_base
 
 
 class _ContextLimit(RuntimeError):
@@ -155,14 +157,33 @@ class _ChatModel(SimpleChatModel):
                 raise RuntimeError(f"响应与 {self.interface} 接口格式不匹配，请检查模型配置。") from None
 
 
+def fetch_model_names(url: str, key: str) -> list[str] | None:
+    """Best-effort OpenAI-compatible discovery. Only send the key to the saved host."""
+    try:
+        response = requests.get(
+            api_base(url, "OpenAI") + "/models",
+            headers={"Authorization": f"Bearer {key}"} if key else {},
+            timeout=(4, 8), allow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+    except (requests.RequestException, ValueError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        return None
+    names = []
+    for item in payload["data"]:
+        name = item.get("id") if isinstance(item, dict) else None
+        if isinstance(name, str) and name.strip():
+            names.append(name.strip())
+    return names
+
+
 def _model(model: dict, effort: str, *, timeout: int = 180) -> _ChatModel:
     interface = model["interface"]
     name = model["name"].strip()
-    url = model["url"].strip().rstrip("/")
-    parts = urlsplit(url)
-    if (parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None
-            or parts.query or parts.fragment):
-        raise ValueError("请输入有效的 HTTP 或 HTTPS 模型服务地址。")
+    url = api_base(model["url"], interface)
     if interface in {"OpenAI", "OpenAPI"}:
         endpoint = "/chat/completions"
     elif interface == "Anthropic":
@@ -171,11 +192,7 @@ def _model(model: dict, effort: str, *, timeout: int = 180) -> _ChatModel:
         endpoint = f"/models/{quote(name.removeprefix('models/'), safe='')}:generateContent"
     else:
         raise ValueError("未知的模型接口类型。")
-    if not parts.path:
-        url += "/v1beta" if interface == "Gemini" else "/v1"
-    if not url.endswith(endpoint):
-        url += endpoint
-    return _ChatModel(interface=interface, endpoint=url, model_name=name, api_key=model["secretkey"],
+    return _ChatModel(interface=interface, endpoint=url + endpoint, model_name=name, api_key=model["secretkey"],
                       effort="" if effort == "default" else effort, timeout=timeout)
 
 
