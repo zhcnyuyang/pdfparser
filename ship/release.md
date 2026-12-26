@@ -8,10 +8,21 @@ PDF Parser 0.80.0测试版盛大发布！
 
 ## 安装规则
 ### 安装包安装（推荐）
-下载下方Assets列表中的PDFParser_0_78_4win64.exe，如果列表没有展开就点击Assets字样旁边的三角箭头展开列表，这样就能看见要下载的文件了。列表中另外两个文件你不用管。下载之后即可运行，随后按照指示进行安装。
+下载下方Assets列表中的PDFParser_0_80_0win64.exe，如果列表没有展开就点击Assets字样旁边的三角箭头展开列表，这样就能看见要下载的文件了。列表中另外两个文件你不用管。下载之后即可运行，随后按照指示进行安装。
 
 ## 运行注意事项
 本产品第一次运行的时候，需要下载MinerU所需的模型，启动时候会自动进行下载，无需预先准备。如果你先前已经安装了MinerU，请把先前安装好的MinerU目录输入进去，即可直接使用。
 
-## 翻译建议
-本产品后续拟加入翻译功能。目前对于电子书有翻译的需求，请用本产品进行解析，然后将解析好的epub或者markdown文件上传到[沉浸式翻译](https://immersivetranslate.com/zh-Hans/)平台进行AI翻译。该平台支持epub，md，docx等多种格式。输出保留原格式的中英对照文档。
+本产品安装之后，要想使用翻译功能，需要配置AI模型。点击左侧菜单栏“设置”，向下拉找到“文档翻译设置”，点击“管理翻译模型”，即可进入“AI翻译设置”页面，添加模型配置。
+
+### 设置教程
+
+以下是各个主流国产AI平台的设置教程，可供参考：
+
+Deepseek：[首次调用 API | DeepSeek API Docs](https://api-docs.deepseek.com/zh-cn/)
+
+ChatGLM：[快速开始 - 智谱AI开放文档](https://docs.bigmodel.cn/cn/guide/start/quick-start)
+
+Kimi：[快速开始 - Kimi API 开放平台](https://platform.kimi.com/docs/get-api-key)
+
+你也可以添加其他合适的模型。

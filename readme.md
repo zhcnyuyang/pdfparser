@@ -1,6 +1,6 @@
 # PDF Parser
 
-PDF Parser 是一款基于 [MinerU 4](https://pypi.org/project/mineru/4.0.10/) 的 Windows 桌面工具，可以把普通 PDF、扫描件和影印书批量转换为 **EPUB、Markdown、DOCX 和 LaTeX**。支持 CPU 运行和 GPU 加速。使用本地模型时，可离线解析，无需上传文档。
+PDF Parser 是一款基于 [MinerU 4](https://pypi.org/project/mineru/4.0.10/) 的 Windows 桌面工具，可以把普通 PDF、扫描件和影印书批量转换为 **EPUB、Markdown、DOCX 和 LaTeX**。支持 CPU 运行和 GPU 加速。使用本地模型时，可离线解析，无需上传文档。并支持解析，翻译一体化，并且使用RAG技术来维持前后术语一致，保证翻译质量。
 
 **[下载 Windows 安装包](https://github.com/zhcnyuyang/pdfparser/releases/latest)** · [安装与首次配置](#安装与首次配置) · [使用方法](#使用方法) · [Windows 推理加速](#windows-推理加速)
 
@@ -83,6 +83,10 @@ PDF Parser基于MinerU引擎，支持生成以下四种格式的文件，包括�
 
 PDF Parser的文档解析功能完全运行在本地，可以断网离线运行。并且软件本身免费。用户可以自主决定使用standard档位解析，还是使用advanced档位解析。
 
+#### 集成翻译服务
+
+PDF Parser带有翻译功能，可以接入AI模型对文档进行翻译。支持PDF文件解析，翻译过程一体化，全流程搞定。并且，PDF Parser的翻译过程，拥有完善的AI校对，使用基于chroma的向量数据库存储术语表。实现了前后文术语一致。
+
 ### 三种方案优劣对比
 
 | 解析方案 | 优点 | 局限 | PDF Parser 的做法 |
@@ -119,9 +123,9 @@ PDF Parser的文档解析功能完全运行在本地，可以断网离线运行�
 
 ## 未来展望
 
-接下来将会在PDF Parser中加入翻译功能，支持接入AI模型，对解析出来的文档进行翻译。支持中外对照格式。实现pdf解析、翻译一站式完成。
+PDF Parser目前已经实现校对功能。
 
-此外，在接下来的版本中，将会集成原生的AI校对功能。从而使得翻译格式更准确，质量更高，并且消耗更少资源来实现这个效果。
+在接下来的版本中，将会集成原生的AI校对功能。从而使得翻译格式更准确，质量更高，并且消耗更少资源来实现这个效果。
 
 此外，在更远的以后，拟加入对Linux平台的支持。
 
