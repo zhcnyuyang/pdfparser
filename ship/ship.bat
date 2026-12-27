@@ -26,19 +26,31 @@ if not defined SHIP_GIT_DIR (
 rem Keep the running batch file available when Git replaces the working tree.
 set "SHIP_DIR=%SHIP_GIT_DIR%\pdfparser-ship"
 set "SHIP_RUNNER=%SHIP_DIR%\ship.bat"
-mkdir "%SHIP_DIR%" 2>nul
-if errorlevel 1 (
-    >&2 echo Could not create the ship directory. Check whether another ship is running: "%SHIP_DIR%"
-    popd
-    goto :startup_failed
-)
-
-set "SHIP_RESULT=0"
+set "SHIP_LOCK=%SHIP_GIT_DIR%\pdfparser-ship.lock"
+rem Handle 9 holds the write lock only while the job runs. A crash can leave
+rem files behind, but Windows releases the handle so the next run can reuse them.
+set "SHIP_RESULT="
 (
-    copy /y "%~f0" "%SHIP_RUNNER%" >nul && call "%%SHIP_RUNNER%%" --run
-    if errorlevel 1 set "SHIP_RESULT=1"
-    if exist "%SHIP_RUNNER%" del "%SHIP_RUNNER%"
-    rd "%SHIP_DIR%"
+    (
+        set "SHIP_RESULT=1"
+        if not exist "%SHIP_DIR%\" mkdir "%SHIP_DIR%"
+        if exist "%SHIP_DIR%\" (
+            copy /y "%~f0" "%SHIP_RUNNER%" >nul && call "%%SHIP_RUNNER%%" --run
+            if not errorlevel 1 set "SHIP_RESULT=0"
+            if exist "%SHIP_DIR%\remote.err" del "%SHIP_DIR%\remote.err"
+            if exist "%SHIP_DIR%\release.txt" del "%SHIP_DIR%\release.txt"
+            if exist "%SHIP_RUNNER%" del "%SHIP_RUNNER%"
+            rd "%SHIP_DIR%" 2>nul
+        ) else (
+            >&2 echo Cannot create the ship directory: "%SHIP_DIR%"
+        )
+    ) 9>>"%SHIP_LOCK%"
+    if defined SHIP_RESULT (
+        del "%SHIP_LOCK%" 2>nul
+    ) else (
+        >&2 echo Another ship or merge is running, or Git cannot write the lock: "%SHIP_LOCK%"
+        set "SHIP_RESULT=1"
+    )
     popd
     setlocal EnableDelayedExpansion
     if defined SHIP_PAUSE pause
@@ -141,7 +153,7 @@ if not defined SHIP_MERGE_ONLY (
     call :prepare_release || goto :failed
 )
 set "STEP=pushing main"
-git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" "!RELEASE_TARGET!:refs/heads/main" || goto :failed
+call :retry_remote push_main || goto :failed
 call :sync_source "!RELEASE_TARGET!" || goto :failed
 
 if defined SHIP_MERGE_ONLY (
@@ -159,8 +171,7 @@ if not exist "!INSTALLER!" (
 call :check_frontpage || goto :failed
 call :check_release_tag || goto :failed
 set "STEP=publishing GitHub Release !RELEASE_TAG!"
-gh.exe release create "!RELEASE_TAG!" "!INSTALLER!" --repo "!RELEASE_REPO!" --target "!RELEASE_TARGET!" ^
-    --title "!RELEASE_TAG!" --notes-file "!RELEASE_NOTES!" --latest || goto :failed
+call :retry_remote release || goto :failed
 
 echo Windows release complete. Current branch: !SOURCE_BRANCH!
 exit /b 0
@@ -201,7 +212,7 @@ exit /b 0
 
 :check_release_tag
 set "STEP=checking GitHub tag !RELEASE_TAG!"
-git ls-remote --exit-code --refs -- "!RELEASE_REPO!" "refs/tags/!RELEASE_TAG!" >nul
+call :retry_remote tag
 if not errorlevel 1 (
     >&2 echo GitHub tag !RELEASE_TAG! already exists.
     exit /b 1
@@ -212,7 +223,15 @@ exit /b 0
 
 :sync_main
 set "STEP=fast-forwarding main from its remote"
-git fetch --no-tags --no-recurse-submodules --refmap= -- "!MAIN_REMOTE!" refs/heads/main || exit /b 1
+call :retry_remote fetch_main || exit /b 1
+rem A previous run may have left a local merge on main. If the source already
+rem contains the remote tip, the upcoming source merge brings in both histories.
+if not "!SOURCE_BRANCH!"=="main" (
+    git merge-base --is-ancestor HEAD FETCH_HEAD
+    if "!errorlevel!"=="1" (
+        git merge-base --is-ancestor FETCH_HEAD "refs/heads/!SOURCE_BRANCH!" && exit /b 0
+    )
+)
 git merge --ff-only --no-autostash FETCH_HEAD || exit /b 1
 exit /b 0
 
@@ -247,8 +266,84 @@ exit /b 0
 
 :push_source
 set "STEP=pushing !SOURCE_BRANCH!"
-git push --no-follow-tags --recurse-submodules=no -- "!SOURCE_REMOTE!" "refs/heads/!SOURCE_BRANCH!:refs/heads/!SOURCE_BRANCH!" || exit /b 1
-exit /b 0
+call :retry_remote push_source
+exit /b !errorlevel!
+
+rem Retry only the failed network operation, never a commit, merge or build.
+:retry_remote
+setlocal
+set "LC_ALL=C"
+set "ATTEMPT=1"
+set "MAX_ATTEMPTS=5"
+set "REMOTE_ERROR=!SHIP_DIR!\remote.err"
+:try_remote
+call :remote_%~1 2>"!REMOTE_ERROR!"
+set "RESULT=!errorlevel!"
+type "!REMOTE_ERROR!" >&2
+if "!RESULT!"=="0" exit /b 0
+rem ls-remote --exit-code returns 2 when no matching tag exists.
+if "%~1"=="tag" if "!RESULT!"=="2" exit /b 2
+if !ATTEMPT! geq !MAX_ATTEMPTS! exit /b !RESULT!
+findstr.exe /i /l /c:"[rejected]" /c:"[remote rejected]" /c:"authentication failed" /c:"permission denied" ^
+    /c:"host key verification failed" /c:"repository not found" /c:"does not appear to be a git repository" ^
+    /c:"HTTP 401" /c:"HTTP 403" /c:"HTTP 404" "!REMOTE_ERROR!" >nul && exit /b !RESULT!
+findstr.exe /i /l /c:"could not resolve" /c:"failed to connect" /c:"unable to connect" ^
+    /c:"could not read from remote repository" /c:"temporary failure in name resolution" /c:"network is down" ^
+    /c:"connection" /c:"connectex:" /c:"dial tcp" /c:"wsarecv:" /c:"wsasend:" ^
+    /c:"timed out" /c:"timeout" /c:"unreachable" /c:"broken pipe" /c:"EOF" ^
+    /c:"hung up unexpectedly" /c:"unexpected disconnect" /c:"handshake" /c:"SSL_connect" ^
+    /c:"RPC failed" /c:"HTTP/2 stream" /c:"network error" /c:"no route to host" /c:"githubstatus.com" ^
+    /c:"HTTP 5" /c:"returned error: 5" /c:"bad gateway" /c:"service unavailable" "!REMOTE_ERROR!" >nul
+if errorlevel 1 exit /b !RESULT!
+set /a "DELAY=ATTEMPT*2, PINGS=DELAY+1, ATTEMPT+=1"
+>&2 echo Network error while !STEP!. Retrying in !DELAY! seconds ^(attempt !ATTEMPT!/!MAX_ATTEMPTS!^).
+timeout.exe /t !DELAY! /nobreak >nul 2>&1 || ping.exe -n !PINGS! 127.0.0.1 >nul
+goto :try_remote
+
+:remote_fetch_main
+git fetch --no-tags --no-recurse-submodules --refmap= -- "!MAIN_REMOTE!" refs/heads/main
+exit /b !errorlevel!
+
+:remote_push_main
+git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" "!RELEASE_TARGET!:refs/heads/main"
+exit /b !errorlevel!
+
+:remote_push_source
+git push --no-follow-tags --recurse-submodules=no -- "!SOURCE_REMOTE!" "refs/heads/!SOURCE_BRANCH!:refs/heads/!SOURCE_BRANCH!"
+exit /b !errorlevel!
+
+:remote_tag
+git ls-remote --exit-code --refs -- "!RELEASE_REPO!" "refs/tags/!RELEASE_TAG!" >nul
+exit /b !errorlevel!
+
+:remote_release
+if !ATTEMPT! gtr 1 (
+    rem The server may have accepted the previous request before the connection dropped.
+    gh.exe release view "!RELEASE_TAG!" --repo "!RELEASE_REPO!" --json targetCommitish,isDraft,assets ^
+        --jq "[.targetCommitish, .isDraft, (.assets[] | .name, .size)] | join(\" \")" >"!SHIP_DIR!\release.txt" 2>&1
+    if not errorlevel 1 goto :resume_release
+    findstr.exe /i /b /c:"release not found" "!SHIP_DIR!\release.txt" >nul || (
+        type "!SHIP_DIR!\release.txt" >&2
+        exit /b 1
+    )
+)
+gh.exe release create "!RELEASE_TAG!" "!INSTALLER!" --repo "!RELEASE_REPO!" --target "!RELEASE_TARGET!" ^
+    --title "!RELEASE_TAG!" --notes-file "!RELEASE_NOTES!" --latest
+exit /b !errorlevel!
+
+:resume_release
+set "STATE="
+set /p "STATE=" <"!SHIP_DIR!\release.txt"
+for %%F in ("!INSTALLER!") do set "ASSET=%%~nxF %%~zF"
+if "!STATE!"=="!RELEASE_TARGET! false !ASSET!" exit /b 0
+if "!STATE!"=="!RELEASE_TARGET! true" (
+    gh.exe release upload "!RELEASE_TAG!" "!INSTALLER!" --repo "!RELEASE_REPO!" || exit /b 1
+) else if not "!STATE!"=="!RELEASE_TARGET! true !ASSET!" (
+    >&2 echo Existing release does not match this build. Stopping without overwriting it.
+    exit /b 1
+)
+gh.exe release edit "!RELEASE_TAG!" --repo "!RELEASE_REPO!" --draft=false --latest
+exit /b !errorlevel!
 
 :commit_source
 set "STEP=committing source changes"
