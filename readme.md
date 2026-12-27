@@ -202,7 +202,7 @@ CUDA 和 cuDNN 运行库可由系统安装，也可放在 `PdfParser.exe` 旁的
 
 ## 开发与打包
 
-以下命令适用于 Windows x64 上的 PowerShell。源码运行需要 Git、uv 0.12 或更新版本、Python 3.12 和 WebView2 Runtime。Python 可以由 uv 安装。只有修改前端或打包时才需要 Node.js 和 npm。
+以下命令适用于 Windows x64 上的 PowerShell。源码运行需要 Git、uv 0.12 或更新版本、Python 3.12 和 WebView2 Runtime。Python 可以由 uv 安装。只有重新构建前端时才需要 Node.js 和 npm。
 
 ### 1. 克隆仓库
 
@@ -269,7 +269,7 @@ npm.cmd ci --prefix frontend
 uv sync --locked --group build
 ```
 
-准备好依赖后，即可按下面的步骤打包。构建会先编译前端，再打包桌面程序。
+默认打包会先编译前端，再打包桌面程序。若只使用已有的 `frontpage/`，可跳过安装 Node.js 和前端依赖，准备好 Python 的 `build` 依赖组后使用 `--skipbuildfront`。
 
 ### 6. 打包 EXE
 
@@ -283,16 +283,25 @@ uv sync --locked --group build
 .\ship\ship.bat --no-pause
 ```
 
-脚本先提交并推送当前分支的改动，再切换到 `main` 并快进同步远端。随后把原分支的改动合并到 `main`，提交并推送。两个脚本使用相同的冲突处理规则。若 `ship\ship.bat` 或 `ship\merge.bat` 发生冲突，采用原分支的对应脚本。其他文件发生冲突时，脚本会停止，保留冲突供手动处理。
+发布时，`ship.bat` 先在原分支的 `frontend\` 目录执行一次 `npm run build`，将生成的 `frontpage\` 和源码一起提交并推送。前端构建失败时，脚本会在提交前停止。随后脚本切换到 `main`，快进同步远端，合并原分支并推送，再切回原分支并快进、推送。两个分支指向同一提交后才开始打包。若直接从 `main` 启动，则只在 `main` 上执行上述构建、提交和推送。
 
-接着在 `main` 上运行 `python build.py --windows`，提交可纳入版本控制的构建结果并再次推送。脚本切回原分支，将其快进到 `main` 的构建提交并推送，使两个分支指向同一提交。当前分支没有改动时跳过首次提交。从 `main` 启动时直接在该分支同步、打包和发布。
+脚本运行 `python build.py --windows --skipbuildfront`，直接打包已提交的前端。打包前后都会核对 `frontpage\` 与发布提交是否一致，发现差异就停止发布。打包后不会再提交或推送分支。`build\` 下生成的构建文件如有改动，会留在本地工作区。
 
-最后，脚本根据 `pyproject.toml` 中的版本号，在构建提交上创建 `v<版本号>` 标签和同名 GitHub Release，例如 `v0.80.0`。发布说明直接读取 `ship\release.md`，附件使用本次生成在 `setup\` 下的安装包，发布后标记为 Latest。遇到推送失败、打包错误、已有同名标签或 GitHub 发布失败时，脚本会停在失败步骤所在的分支。
+最后，脚本根据 `pyproject.toml` 中的版本号，在打包前已推送的 `main` 提交上创建 `v<版本号>` 标签和同名 GitHub Release，例如 `v0.80.0`。发布说明直接读取 `ship\release.md`，附件使用本次生成在 `setup\` 下的安装包，发布后标记为 Latest。
+
+两个脚本都跳过没有改动的提交。若 `ship\ship.bat` 或 `ship\merge.bat` 发生合并冲突，采用原分支的对应脚本。其他文件发生冲突时会保留冲突供手动处理。遇到推送失败、打包错误、已有同名标签或 GitHub 发布失败时，脚本会停在失败步骤所在的分支。
 
 只需要在本地打包 EXE 时，执行以下命令。
 
 ```powershell
 uv run --locked --group build python build.py
+```
+
+直接使用现有的 `frontpage\` 时，可单独使用 `--skipbuildfront` 生成 EXE，或与 `--windows` 连用，同时生成安装包。
+
+```powershell
+uv run --locked --group build python build.py --skipbuildfront
+uv run --locked --group build python build.py --windows --skipbuildfront
 ```
 
 构建结束时，终端的 `Built:` 行会显示 `PdfParser.exe` 的完整路径。每次构建都会在 `dist\` 下新建一个目录，路径形如 `dist\PDFParser_0_78_4win64-<构建标识>\PdfParser\PdfParser.exe`。可用下列命令定位最近一次构建的程序。

@@ -81,6 +81,10 @@ def main() -> None:
         "--windows", "--build", action="store_true",
         help="Also build an NSIS installer in the setup directory.",
     )
+    parser.add_argument(
+        "--skipbuildfront", action="store_true",
+        help="Package the existing frontpage directory without running npm.",
+    )
     parser.add_argument("--kill-lockers", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if sys.platform != "win32":
@@ -100,10 +104,10 @@ def main() -> None:
             if error.errno == errno.EACCES:
                 raise SystemExit("A Windows build is already running in this project.") from None
             raise
-        build_release(args.windows)
+        build_release(args.windows, skip_frontend=args.skipbuildfront)
 
 
-def build_release(windows: bool) -> None:
+def build_release(windows: bool, *, skip_frontend: bool = False) -> None:
     if windows:
         for path in (NSIS_COMPILER, NSIS_SCRIPT):
             if not path.is_file():
@@ -128,15 +132,18 @@ def build_release(windows: bool) -> None:
         (library, Path("mineru_llama_cpp/bin"))
         for library in llama_bin.glob("ggml-vulkan*.dll")
     )
-    for relative in ("mainframe.py", "files/config.sql", "frontpage/index.html", "assets/icon.svg"):
+    for relative in ("mainframe.py", "files/config.sql", "assets/icon.svg"):
         if not (ROOT / relative).is_file():
             raise SystemExit(f"Required build input is missing: {relative}")
-    if not (ROOT / "frontend" / "node_modules").is_dir():
-        raise SystemExit("Install frontend dependencies: cd frontend && npm ci")
     from app_icon import load_icon
 
     metadata = read_release_metadata(ROOT)
-    subprocess.run("npm.cmd run build", cwd=ROOT / "frontend", check=True)
+    if not skip_frontend:
+        if not (ROOT / "frontend" / "node_modules").is_dir():
+            raise SystemExit("Install frontend dependencies: cd frontend && npm ci")
+        subprocess.run("npm.cmd run build", cwd=ROOT / "frontend", check=True)
+    if not (ROOT / "frontpage" / "index.html").is_file():
+        raise SystemExit("Missing frontpage/index.html. Run npm run build in the frontend directory first.")
 
     BUILD_DIR.mkdir(exist_ok=True)
     version_path = BUILD_DIR / "PdfParser.version.txt"

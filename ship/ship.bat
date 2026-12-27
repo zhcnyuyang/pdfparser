@@ -76,6 +76,9 @@ set "SOURCE_REMOTE=%MAIN_REMOTE%"
 for /f "delims=" %%R in ('git for-each-ref --format="%%(if:equals=*)%%(HEAD)%%(then)%%(upstream:remotename)%%(end)" refs/heads') do set "SOURCE_REMOTE=%%R"
 
 setlocal EnableDelayedExpansion
+if "!SOURCE_BRANCH!"=="main" (
+    call :sync_main || goto :failed
+)
 if defined SHIP_MERGE_ONLY goto :sync_branches
 set "STEP=checking the main remote"
 set "RELEASE_REPO="
@@ -98,28 +101,30 @@ for %%T in (uv.exe node.exe npm.cmd) do (
         goto :failed
     )
 )
-rem Use a dedicated environment even if another Python is active or in use.
-set "VIRTUAL_ENV="
-set "PYTHONHOME="
-set "PYTHONPATH="
-set "UV_PROJECT_ENVIRONMENT=build\.venv-ship"
-set "SHIP_PYTHON=%UV_PROJECT_ENVIRONMENT%\Scripts\python.exe"
-set "STEP=preparing the Windows build environment"
-uv.exe sync --locked --group build || goto :failed
 if not exist "frontend\node_modules" (
     set "STEP=installing the frontend dependencies"
     call npm.cmd ci --prefix frontend || goto :failed
 )
 
-:sync_branches
-if "!SOURCE_BRANCH!"=="main" (
-    call :sync_main || goto :failed
-    call :commit_source || goto :failed
-    goto :publish_main
+rem Build once on the source branch so git add includes the exact frontend to ship.
+set "STEP=building the frontend on !SOURCE_BRANCH!"
+pushd "frontend" || goto :failed
+call npm.cmd run build
+if errorlevel 1 (
+    popd
+    goto :failed
+)
+popd
+if not exist "frontpage\index.html" (
+    >&2 echo The frontend build did not produce frontpage\index.html.
+    goto :failed
 )
 
-echo Merging !SOURCE_BRANCH! into main.
+:sync_branches
 call :commit_source || goto :failed
+if "!SOURCE_BRANCH!"=="main" goto :publish_main
+
+echo Merging !SOURCE_BRANCH! into main.
 call :push_source || goto :failed
 
 set "STEP=switching to main"
@@ -128,35 +133,30 @@ call :sync_main || goto :failed
 call :merge_source || goto :failed
 
 :publish_main
+set "STEP=reading the main commit"
+set "RELEASE_TARGET="
+for /f "delims=" %%C in ('git rev-parse --verify refs/heads/main') do set "RELEASE_TARGET=%%C"
+if not defined RELEASE_TARGET goto :failed
 if not defined SHIP_MERGE_ONLY (
     call :prepare_release || goto :failed
 )
 set "STEP=pushing main"
-git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" refs/heads/main:refs/heads/main || goto :failed
+git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" "!RELEASE_TARGET!:refs/heads/main" || goto :failed
+call :sync_source "!RELEASE_TARGET!" || goto :failed
 
 if defined SHIP_MERGE_ONLY (
-    call :sync_source refs/heads/main || goto :failed
     echo Synchronization complete. Current branch: !SOURCE_BRANCH!
     exit /b 0
 )
 
+call :check_frontpage || goto :failed
 set "STEP=building the Windows release"
-"%SHIP_PYTHON%" build.py --windows || goto :failed
+"%SHIP_PYTHON%" build.py --windows --skipbuildfront || goto :failed
 if not exist "!INSTALLER!" (
     >&2 echo The build did not produce "!INSTALLER!".
     goto :failed
 )
-set "STEP=committing the build on main"
-git add -A || goto :failed
-git commit --allow-empty -m "Build Windows release" || goto :failed
-set "RELEASE_TARGET="
-for /f "delims=" %%C in ('git rev-parse --verify HEAD') do set "RELEASE_TARGET=%%C"
-if not defined RELEASE_TARGET goto :failed
-set "STEP=pushing the build commit on main"
-git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" "!RELEASE_TARGET!:refs/heads/main" || goto :failed
-
-call :sync_source "!RELEASE_TARGET!" || goto :failed
-
+call :check_frontpage || goto :failed
 call :check_release_tag || goto :failed
 set "STEP=publishing GitHub Release !RELEASE_TAG!"
 gh.exe release create "!RELEASE_TAG!" "!INSTALLER!" --repo "!RELEASE_REPO!" --target "!RELEASE_TARGET!" ^
@@ -166,6 +166,14 @@ echo Windows release complete. Current branch: !SOURCE_BRANCH!
 exit /b 0
 
 :prepare_release
+rem Prepare Python dependencies from the merged commit in a dedicated environment.
+set "VIRTUAL_ENV="
+set "PYTHONHOME="
+set "PYTHONPATH="
+set "UV_PROJECT_ENVIRONMENT=build\.venv-ship"
+set "SHIP_PYTHON=%UV_PROJECT_ENVIRONMENT%\Scripts\python.exe"
+set "STEP=preparing the Windows build environment"
+uv.exe sync --locked --group build || exit /b 1
 set "STEP=reading the release inputs"
 set "RELEASE_NOTES=ship\release.md"
 if not exist "!RELEASE_NOTES!" (
@@ -181,6 +189,15 @@ for /f "tokens=1,2" %%V in ('%SHIP_PYTHON% -B -c "from release import read_relea
 if not defined RELEASE_TAG exit /b 1
 call :check_release_tag
 exit /b !errorlevel!
+
+:check_frontpage
+set "STEP=verifying frontpage against !RELEASE_TARGET!"
+git diff --quiet "!RELEASE_TARGET!" -- frontpage/ || exit /b 1
+for /f "delims=" %%F in ('git ls-files --others -- frontpage/') do (
+    >&2 echo Uncommitted frontend file: "%%F"
+    exit /b 1
+)
+exit /b 0
 
 :check_release_tag
 set "STEP=checking GitHub tag !RELEASE_TAG!"
