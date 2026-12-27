@@ -58,21 +58,21 @@ for %%S in (MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply se
     )
 )
 
-git show-ref --verify --quiet refs/heads/master
+git show-ref --verify --quiet refs/heads/main
 if errorlevel 1 (
-    >&2 echo The local master branch is required.
+    >&2 echo The local main branch is required.
     exit /b 1
 )
 
-set "MASTER_REMOTE=origin"
-for /f "delims=" %%R in ('git config --get branch.master.remote') do set "MASTER_REMOTE=%%R"
-set "SOURCE_REMOTE=%MASTER_REMOTE%"
+set "MAIN_REMOTE=origin"
+for /f "delims=" %%R in ('git config --get branch.main.remote') do set "MAIN_REMOTE=%%R"
+set "SOURCE_REMOTE=%MAIN_REMOTE%"
 for /f "delims=" %%R in ('git for-each-ref --format="%%(if:equals=*)%%(HEAD)%%(then)%%(upstream:remotename)%%(end)" refs/heads') do set "SOURCE_REMOTE=%%R"
 
 setlocal EnableDelayedExpansion
-set "STEP=checking the master remote"
+set "STEP=checking the main remote"
 set "RELEASE_REPO="
-for /f "delims=" %%R in ('git remote get-url --push -- "!MASTER_REMOTE!"') do set "RELEASE_REPO=%%R"
+for /f "delims=" %%R in ('git remote get-url --push -- "!MAIN_REMOTE!"') do set "RELEASE_REPO=%%R"
 if not defined RELEASE_REPO goto :failed
 
 set "STEP=checking GitHub CLI"
@@ -104,27 +104,25 @@ if not exist "frontend\node_modules" (
     call npm.cmd ci --prefix frontend || goto :failed
 )
 
-if "!SOURCE_BRANCH!"=="master" (
-    call :sync_master || goto :failed
+if "!SOURCE_BRANCH!"=="main" (
+    call :sync_main || goto :failed
     call :commit_source || goto :failed
-    goto :publish_master
+    goto :publish_main
 )
 
-echo Shipping !SOURCE_BRANCH! to master.
+echo Shipping !SOURCE_BRANCH! to main.
 call :commit_source || goto :failed
-set "STEP=pushing the source branch"
-git push --no-follow-tags --recurse-submodules=no -- "!SOURCE_REMOTE!" "refs/heads/!SOURCE_BRANCH!:refs/heads/!SOURCE_BRANCH!" || goto :failed
+call :push_source || goto :failed
 
-set "STEP=switching to master"
-git switch --no-guess master || goto :failed
-call :sync_master || goto :failed
-set "STEP=merging the source branch into master"
-git merge --ff --commit --no-edit --no-autostash -- "refs/heads/!SOURCE_BRANCH!" || goto :failed
+set "STEP=switching to main"
+git switch --no-guess main || goto :failed
+call :sync_main || goto :failed
+call :merge_source || goto :failed
 
-:publish_master
+:publish_main
 call :prepare_release || goto :failed
-set "STEP=pushing master before the build"
-git push --no-follow-tags --recurse-submodules=no -- "!MASTER_REMOTE!" refs/heads/master:refs/heads/master || goto :failed
+set "STEP=pushing main before the build"
+git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" refs/heads/main:refs/heads/main || goto :failed
 
 set "STEP=building the Windows release"
 "%SHIP_PYTHON%" build.py --windows || goto :failed
@@ -132,24 +130,28 @@ if not exist "!INSTALLER!" (
     >&2 echo The build did not produce "!INSTALLER!".
     goto :failed
 )
-set "STEP=committing the build on master"
+set "STEP=committing the build on main"
 git add -A || goto :failed
 git commit --allow-empty -m "Build Windows release" || goto :failed
 set "RELEASE_TARGET="
 for /f "delims=" %%C in ('git rev-parse --verify HEAD') do set "RELEASE_TARGET=%%C"
 if not defined RELEASE_TARGET goto :failed
-set "STEP=pushing the build commit on master"
-git push --no-follow-tags --recurse-submodules=no -- "!MASTER_REMOTE!" "!RELEASE_TARGET!:refs/heads/master" || goto :failed
+set "STEP=pushing the build commit on main"
+git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" "!RELEASE_TARGET!:refs/heads/main" || goto :failed
+
+if not "!SOURCE_BRANCH!"=="main" (
+    set "STEP=returning to the source branch"
+    git switch --no-guess -- "!SOURCE_BRANCH!" || goto :failed
+    set "STEP=fast-forwarding !SOURCE_BRANCH! to the build commit on main"
+    git merge --ff-only --no-autostash "!RELEASE_TARGET!" || goto :failed
+    call :push_source || goto :failed
+)
 
 call :check_release_tag || goto :failed
 set "STEP=publishing GitHub Release !RELEASE_TAG!"
 gh.exe release create "!RELEASE_TAG!" "!INSTALLER!" --repo "!RELEASE_REPO!" --target "!RELEASE_TARGET!" ^
     --title "!RELEASE_TAG!" --notes-file "!RELEASE_NOTES!" --latest || goto :failed
 
-if not "!SOURCE_BRANCH!"=="master" (
-    set "STEP=returning to the source branch"
-    git switch --no-guess -- "!SOURCE_BRANCH!" || goto :failed
-)
 echo Windows release complete. Current branch: !SOURCE_BRANCH!
 exit /b 0
 
@@ -181,10 +183,31 @@ if errorlevel 3 exit /b 1
 if not errorlevel 2 exit /b 1
 exit /b 0
 
-:sync_master
-set "STEP=fast-forwarding master from its remote"
-git fetch --no-tags --no-recurse-submodules --refmap= -- "!MASTER_REMOTE!" refs/heads/master || exit /b 1
+:sync_main
+set "STEP=fast-forwarding main from its remote"
+git fetch --no-tags --no-recurse-submodules --refmap= -- "!MAIN_REMOTE!" refs/heads/main || exit /b 1
 git merge --ff-only --no-autostash FETCH_HEAD || exit /b 1
+exit /b 0
+
+:merge_source
+set "STEP=merging !SOURCE_BRANCH! into main"
+git merge --no-ff --no-commit --no-autostash -- "refs/heads/!SOURCE_BRANCH!"
+if errorlevel 1 (
+    if not exist "!SHIP_GIT_DIR!\MERGE_HEAD" exit /b 1
+    rem Only resolve the release script. Leave any other conflicts for manual review.
+    git diff --quiet --diff-filter=U -- ship/ship.bat
+    if not "!errorlevel!"=="1" exit /b 1
+    git restore --source="refs/heads/!SOURCE_BRANCH!" --staged --worktree -- ship/ship.bat || exit /b 1
+    git diff --quiet --diff-filter=U -- || exit /b 1
+)
+if not exist "!SHIP_GIT_DIR!\MERGE_HEAD" exit /b 0
+set "STEP=committing the merge on main"
+git commit -m "Merge !SOURCE_BRANCH! into main" || exit /b 1
+exit /b 0
+
+:push_source
+set "STEP=pushing !SOURCE_BRANCH!"
+git push --no-follow-tags --recurse-submodules=no -- "!SOURCE_REMOTE!" "refs/heads/!SOURCE_BRANCH!:refs/heads/!SOURCE_BRANCH!" || exit /b 1
 exit /b 0
 
 :commit_source
