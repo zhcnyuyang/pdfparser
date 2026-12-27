@@ -273,6 +273,8 @@ uv sync --locked --group build
 
 ### 6. 打包 EXE
 
+**只同步代码**时，双击 `ship\merge.bat`，或在项目根目录运行 `.\ship\merge.bat --no-pause`。脚本提交并推送当前分支，合并到 `main` 并推送，再切回原分支，快进到同一提交并推送。从 `main` 启动时只同步 `main`。此操作只需要 Git 和仓库推送权限，跳过打包、创建标签和发布 Release。
+
 安装 Git、uv、第 5 步所需的 Node.js 和 [GitHub CLI](https://cli.github.com/)，通过 `gh auth login` 登录有仓库发布权限的账号。确认版本号、`uv.lock` 和 `ship\release.md` 已更新后，在资源管理器中双击 **`ship\ship.bat`** 即可一键打包并发布。双击会提交并推送当前改动，请先检查工作区。
 
 脚本自动进入项目根目录，用 uv 在 `build\.venv-ship` 中准备独立的打包环境，并在缺少 `frontend\node_modules` 时安装前端依赖。无需手动激活 `.venv`。双击运行结束后，按任意键关闭窗口。也可以在项目根目录的终端中运行以下命令跳过等待。
@@ -281,7 +283,7 @@ uv sync --locked --group build
 .\ship\ship.bat --no-pause
 ```
 
-脚本先提交并推送当前分支的改动，再切换到 `main` 并快进同步远端。随后把原分支的改动（包括 `ship\ship.bat`）合并到 `main`，提交并推送。合并时若脚本本身发生冲突，采用原分支的脚本。其他文件发生冲突时，脚本会停止，保留冲突供手动处理。
+脚本先提交并推送当前分支的改动，再切换到 `main` 并快进同步远端。随后把原分支的改动合并到 `main`，提交并推送。两个脚本使用相同的冲突处理规则。若 `ship\ship.bat` 或 `ship\merge.bat` 发生冲突，采用原分支的对应脚本。其他文件发生冲突时，脚本会停止，保留冲突供手动处理。
 
 接着在 `main` 上运行 `python build.py --windows`，提交可纳入版本控制的构建结果并再次推送。脚本切回原分支，将其快进到 `main` 的构建提交并推送，使两个分支指向同一提交。当前分支没有改动时跳过首次提交。从 `main` 启动时直接在该分支同步、打包和发布。
 

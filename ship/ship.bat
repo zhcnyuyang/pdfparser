@@ -6,6 +6,12 @@ set "SHIP_LAUNCH=!cmdcmdline!"
 if not "!SHIP_LAUNCH: /c =!"=="!SHIP_LAUNCH!" if not defined CI set "SHIP_PAUSE=1"
 setlocal DisableDelayedExpansion
 if "%~1"=="--run" goto :ship
+rem The temporary --run copy inherits the mode from this launcher.
+set "SHIP_MERGE_ONLY="
+if /i "%~1"=="--merge-only" (
+    set "SHIP_MERGE_ONLY=1"
+    shift /1
+)
 if /i "%~1"=="--no-pause" set "SHIP_PAUSE="
 
 pushd "%~dp0.." || goto :startup_failed
@@ -70,6 +76,7 @@ set "SOURCE_REMOTE=%MAIN_REMOTE%"
 for /f "delims=" %%R in ('git for-each-ref --format="%%(if:equals=*)%%(HEAD)%%(then)%%(upstream:remotename)%%(end)" refs/heads') do set "SOURCE_REMOTE=%%R"
 
 setlocal EnableDelayedExpansion
+if defined SHIP_MERGE_ONLY goto :sync_branches
 set "STEP=checking the main remote"
 set "RELEASE_REPO="
 for /f "delims=" %%R in ('git remote get-url --push -- "!MAIN_REMOTE!"') do set "RELEASE_REPO=%%R"
@@ -104,13 +111,14 @@ if not exist "frontend\node_modules" (
     call npm.cmd ci --prefix frontend || goto :failed
 )
 
+:sync_branches
 if "!SOURCE_BRANCH!"=="main" (
     call :sync_main || goto :failed
     call :commit_source || goto :failed
     goto :publish_main
 )
 
-echo Shipping !SOURCE_BRANCH! to main.
+echo Merging !SOURCE_BRANCH! into main.
 call :commit_source || goto :failed
 call :push_source || goto :failed
 
@@ -120,9 +128,17 @@ call :sync_main || goto :failed
 call :merge_source || goto :failed
 
 :publish_main
-call :prepare_release || goto :failed
-set "STEP=pushing main before the build"
+if not defined SHIP_MERGE_ONLY (
+    call :prepare_release || goto :failed
+)
+set "STEP=pushing main"
 git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" refs/heads/main:refs/heads/main || goto :failed
+
+if defined SHIP_MERGE_ONLY (
+    call :sync_source refs/heads/main || goto :failed
+    echo Synchronization complete. Current branch: !SOURCE_BRANCH!
+    exit /b 0
+)
 
 set "STEP=building the Windows release"
 "%SHIP_PYTHON%" build.py --windows || goto :failed
@@ -139,13 +155,7 @@ if not defined RELEASE_TARGET goto :failed
 set "STEP=pushing the build commit on main"
 git push --no-follow-tags --recurse-submodules=no -- "!MAIN_REMOTE!" "!RELEASE_TARGET!:refs/heads/main" || goto :failed
 
-if not "!SOURCE_BRANCH!"=="main" (
-    set "STEP=returning to the source branch"
-    git switch --no-guess -- "!SOURCE_BRANCH!" || goto :failed
-    set "STEP=fast-forwarding !SOURCE_BRANCH! to the build commit on main"
-    git merge --ff-only --no-autostash "!RELEASE_TARGET!" || goto :failed
-    call :push_source || goto :failed
-)
+call :sync_source "!RELEASE_TARGET!" || goto :failed
 
 call :check_release_tag || goto :failed
 set "STEP=publishing GitHub Release !RELEASE_TAG!"
@@ -189,15 +199,28 @@ git fetch --no-tags --no-recurse-submodules --refmap= -- "!MAIN_REMOTE!" refs/he
 git merge --ff-only --no-autostash FETCH_HEAD || exit /b 1
 exit /b 0
 
+:sync_source
+if "!SOURCE_BRANCH!"=="main" exit /b 0
+set "STEP=returning to the source branch"
+git switch --no-guess -- "!SOURCE_BRANCH!" || exit /b 1
+set "STEP=fast-forwarding !SOURCE_BRANCH! to main"
+git merge --ff-only --no-autostash "%~1" || exit /b 1
+call :push_source || exit /b 1
+exit /b 0
+
 :merge_source
 set "STEP=merging !SOURCE_BRANCH! into main"
 git merge --no-ff --no-commit --no-autostash -- "refs/heads/!SOURCE_BRANCH!"
 if errorlevel 1 (
     if not exist "!SHIP_GIT_DIR!\MERGE_HEAD" exit /b 1
-    rem Only resolve the release script. Leave any other conflicts for manual review.
-    git diff --quiet --diff-filter=U -- ship/ship.bat
-    if not "!errorlevel!"=="1" exit /b 1
-    git restore --source="refs/heads/!SOURCE_BRANCH!" --staged --worktree -- ship/ship.bat || exit /b 1
+    rem Take the incoming version only for scripts that actually conflicted.
+    for %%F in (ship/ship.bat ship/merge.bat) do (
+        git diff --quiet --diff-filter=U -- %%F
+        if errorlevel 2 exit /b 1
+        if errorlevel 1 (
+            git restore --source="refs/heads/!SOURCE_BRANCH!" --staged --worktree -- %%F || exit /b 1
+        )
+    )
     git diff --quiet --diff-filter=U -- || exit /b 1
 )
 if not exist "!SHIP_GIT_DIR!\MERGE_HEAD" exit /b 0
@@ -215,10 +238,16 @@ set "STEP=committing source changes"
 git add -A || exit /b 1
 git diff --cached --quiet --ignore-submodules=none
 if errorlevel 2 exit /b 1
-if errorlevel 1 git commit -m "Save changes before Windows build" || exit /b 1
+if errorlevel 1 (
+    if defined SHIP_MERGE_ONLY (
+        git commit -m "Save changes on !SOURCE_BRANCH! before synchronization" || exit /b 1
+    ) else (
+        git commit -m "Save changes before Windows build" || exit /b 1
+    )
+)
 exit /b 0
 
 :failed
->&2 echo Ship failed while !STEP!. Current branch:
+>&2 echo Failed while !STEP!. Current branch:
 git branch --show-current >&2
 exit /b 1
