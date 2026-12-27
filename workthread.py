@@ -19,9 +19,10 @@ from urllib.parse import quote
 
 import parse_utilities
 import cleanthread
+import translate
 from document_export import EXPORT_FORMATS, asset_references, prepare_tex, rewrite_assets
 from inference_runtime import configure_inference_runtime, configure_onnx_runtime, ensure_output_streams
-from parse_utilities import PENDING_TASKS_SQL, ShutdownAfterTasks
+from parse_utilities import PENDING_TASKS_SQL, ShutdownAfterTasks, database as _database
 
 
 logger = logging.getLogger(__name__)
@@ -29,18 +30,6 @@ taskleft = False
 _condition = Condition()
 _stopping = Event()
 _context = local()
-
-
-@contextmanager
-def _database():
-    connection = sqlite3.connect(parse_utilities.DATABASE_FILE, timeout=30)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    try:
-        with connection:
-            yield connection
-    finally:
-        connection.close()
 
 
 def _now(milliseconds=False):
@@ -547,6 +536,7 @@ def new_parse_task(content=None):
 
 def request_stop():
     _stopping.set()
+    translate.wake()
     cleanthread.request_stop()
     with _condition:
         _condition.notify_all()
@@ -592,10 +582,13 @@ def _task_loop_with_process(restart_event=None):
         active_task = None
         try:
             with _database() as connection:
-                connection.execute(
-                    "UPDATE generatetasks SET status='working', starttime=?, finishtime=NULL WHERE id=?",
+                row = connection.execute(
+                    "UPDATE generatetasks SET status='working', starttime=?, finishtime=NULL "
+                    "WHERE id=? AND status='waiting' RETURNING *",
                     (_now(), task_id),
-                )
+                ).fetchone()
+            if row is None:
+                continue
             active_task = parse_utilities.current_parse_tasks.add(task_id, current_thread())
             _context.cancel_event = active_task.stop
             _send(
@@ -613,13 +606,25 @@ def _task_loop_with_process(restart_event=None):
                 connection.execute(
                     "UPDATE generatetasks SET status='finish', finishtime=? WHERE id=?", (_now(), task_id),
                 )
+                ready = connection.execute(
+                    "UPDATE translatetasks SET status='waiting', sourcefile=? "
+                    "WHERE relatedparsetaskid=? AND status='unparsed'", (row["targfile"], task_id),
+                ).rowcount
             _send("ParseTaskFinish", ParseTaskId=task_id)
+            if ready:
+                _send("TranslateTaskUpdate")
+                translate.wake()
             logger.info("Generate task %s finished", task_id)
         except TaskCancelled:
             logger.info("Generate task %s cancelled", task_id)
             if active_task is not None and active_task.stop.is_set() and not _stopping.is_set():
                 with _database() as connection:
+                    removed = connection.execute(
+                        "DELETE FROM translatetasks WHERE relatedparsetaskid=? AND status='unparsed'", (task_id,),
+                    ).rowcount
                     connection.execute("DELETE FROM generatetasks WHERE id=?", (task_id,))
+                if removed:
+                    _send("TranslateTaskUpdate")
                 return task_id, row["sourcefile"], row["option"]
             with _database() as connection:
                 connection.execute("UPDATE generatetasks SET status='waiting', finishtime=NULL WHERE id=?", (task_id,))
@@ -650,6 +655,8 @@ def handle_message(message, on_close, on_parse_task_stop=None):
         parse_utilities.apply_config()
     elif kind == "NewParseTask":
         new_parse_task(data.get("Content"))
+    elif kind == "NewTranslateTask":
+        translate.wake()
     elif kind == "ParseTaskStop":
         task_id = data.get("Content", {}).get("ParseTaskId")
         if type(task_id) is not int or task_id < 1:
@@ -717,11 +724,12 @@ def _message_loop(on_close, on_parse_task_stop=None):
 
 
 class WorkThreads:
-    """Own the independent single-worker task and message executors."""
+    """Own the independent parsing, translation, cleanup and message executors."""
 
     def __init__(self, on_close):
         self.on_close = on_close
         self.tasks = None
+        self.translations = None
         self.messages = None
         self.cleaning = None
         self.futures = []
@@ -737,11 +745,16 @@ class WorkThreads:
         self._restart_worker.clear()
         cleanthread.reset()
         taskleft = True
+        translate.recover()
+        self.translations = ThreadPoolExecutor(max_workers=translate.WORKERS, thread_name_prefix="translate")
         self.tasks = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse-task")
         self.messages = ThreadPoolExecutor(max_workers=1, thread_name_prefix="queue-in")
         self.cleaning = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clean-task")
         self.futures = [self.tasks.submit(_task_loop, self._restart_worker), self.messages.submit(_message_loop, self.on_close, self.stop_parse_task),
                         self.cleaning.submit(cleanthread.clean_loop)]
+        self.futures.extend(
+            self.translations.submit(translate.worker_loop, _stopping, _send) for _ in range(translate.WORKERS)
+        )
 
     def stop_parse_task(self, task_id: int):
         active_task = parse_utilities.current_parse_tasks.get(task_id)
@@ -779,7 +792,7 @@ class WorkThreads:
         logger.info("Stopping work threads")
         request_stop()
         try:
-            for executor in (self.messages, self.tasks, self.cleaning):
+            for executor in (self.messages, self.tasks, self.translations, self.cleaning):
                 if executor is not None:
                     executor.shutdown(wait=True, cancel_futures=True)
             for future in self.futures:

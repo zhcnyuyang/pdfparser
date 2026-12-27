@@ -41,6 +41,10 @@ def synchronize_schema(database_file: Path, schema_file: Path) -> None:
             db.execute("PRAGMA foreign_keys = OFF")
             db.execute("BEGIN IMMEDIATE")
             try:
+                legacy_links = any(
+                    row["from"] == "relatedparsetaskid" and row["table"] == "parsetasks"
+                    for row in db.query("PRAGMA foreign_key_list(translatetasks)")
+                )
                 changed_tables = {
                     name for kind, name in existing.keys() | desired.keys()
                     if kind == "table" and existing.get((kind, name)) != desired.get((kind, name))
@@ -89,6 +93,21 @@ def synchronize_schema(database_file: Path, schema_file: Path) -> None:
                         db.execute(new["sql"])
                     else:
                         db.execute(f"DROP TABLE {quoted}")
+                if legacy_links and ("table", "translatetasks") in desired:
+                    # Older links pointed at the PDF cache, whose ids are unrelated to exports.
+                    db.execute("""
+                        UPDATE translatetasks AS t SET relatedparsetaskid = (
+                            SELECT g.id FROM generatetasks g JOIN parsetasks p ON g.sourcefile = p.sourcefile
+                            WHERE p.id = t.relatedparsetaskid
+                              AND (g.targfile = t.sourcefile OR
+                                   (p.sourcefile = t.sourcefile AND (
+                                       (t.targfile LIKE '%.md' AND g.targfile LIKE '%.md') OR
+                                       (t.targfile LIKE '%.docx' AND g.targfile LIKE '%.docx') OR
+                                       (t.targfile LIKE '%.epub' AND g.targfile LIKE '%.epub')
+                                   )))
+                            ORDER BY g.id DESC LIMIT 1
+                        ) WHERE relatedparsetaskid IS NOT NULL
+                    """)
                 for key, obj in desired.items():
                     if obj["type"] != "table" and (key in recreate or existing.get(key) != obj):
                         db.execute(obj["sql"])

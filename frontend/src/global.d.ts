@@ -1,6 +1,7 @@
 import type * as taskListener from './api/tasklistener'
 import type * as configListenr from './api/configListener'
 import type { ApiParseTask, ApiParseFinishTask, ApiParseTaskInput } from './api/ApiFormat.ts'
+import type { DiscoveredModel, ModelInput, Provider, ProviderInput, TranslationInput, TranslationTask } from './api/translatetaskapi'
 
 export type ShutdownAfterTasksStatus = 'off' | 'waiting' | 'armed' | 'failed'
 
@@ -37,6 +38,19 @@ type PywebviewApi = {
   parse_finish_list(): Promise<ApiParseFinishTask[]>
   parse_finish_more(id: number): Promise<ApiParseFinishTask[]>
   current_parse_task(): Promise<ApiParseTask[]>
+  list_providers(): Promise<Provider[]>
+  normalize_provider_url(url: string): Promise<string>
+  save_provider(provider: ProviderInput): Promise<number>
+  delete_provider(id: number): Promise<void>
+  discover_models(providerId: number): Promise<DiscoveredModel[] | null>
+  add_models(providerId: number, names: string[]): Promise<number>
+  save_model(model: ModelInput): Promise<number>
+  delete_model(id: number): Promise<void>
+  test_model(id: number, effort: string): Promise<void>
+  create_tasks(parses: ApiParseTaskInput[], translations: TranslationInput[]): Promise<void>
+  translate_task_list(before: number, through: number): Promise<TranslationTask[]>
+  translate_task_delete(id: number): Promise<void>
+  translate_task_retry(id: number): Promise<void>
 }
 
 declare global {

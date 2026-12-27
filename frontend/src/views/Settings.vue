@@ -79,6 +79,13 @@ async function clean() {
 </script>
 
 <template>
+  <RouterView v-if="$route.name === 'settings-model'" />
+  <template v-else>
+  <div class="normalcard container-fluid rounded-0 shadow-sm border bg-white" id="breadcrumbbox">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><RouterLink to="/settings">PDF Parser设置</RouterLink></li>
+    </ol>
+  </div>
   <div class="container-fluid" id="maincontent">
     <SectionTitle text="PDF Parser设置" color="purple" />
     <div class="maincard container-fluid rounded-0 shadow-sm border bg-white" id="settingspagemaincard">
@@ -99,10 +106,7 @@ async function clean() {
             <legend class="fs-6 fw-semibold">解析选项</legend>
             <p class="small text-secondary">设置PDF Parser解析PDF文档时的默认选项。</p>
             <label v-for="value in ['standard', 'advanced']" :key="value" class="form-check form-check-inline"><input v-model="draft.option" class="form-check-input" type="radio" name="default-option" :value="value" /><span>{{ value }}</span></label>
-          </fieldset>
-          <fieldset class="mb-4">
-            <legend class="fs-6 fw-semibold">翻译选项</legend>
-            <p class="small text-secondary">设置PDF Parser翻译文档时可供选择的AI服务。</p>
+            
           </fieldset>
           <fieldset class="mb-4">
             <legend class="fs-6 fw-semibold">清理选项</legend>
@@ -120,6 +124,11 @@ async function clean() {
         </fieldset>
       </form>
       <section class="normalcard container-lg rounded-0 shadow-sm border bg-white p-4">
+        <h2 class="h2 mb-4">文档翻译设置</h2>
+        <p class="small text-secondary mt-3 mb-2">可直接翻译文档，也可在 PDF 解析后自动翻译。请先添加 AI 服务商和模型，并测试连接。</p>
+        <RouterLink class="btn btn-primary" to="/settings/settingsmodel">管理翻译模型</RouterLink>
+      </section>
+      <section class="normalcard container-lg rounded-0 shadow-sm border bg-white p-4">
         <h2 class="h2 mb-4">临时文件清理</h2>
         <button class="btn text-white" :class="cleaning ? 'btn-secondary' : 'btn-primary'" :disabled="cleaning || starting || !validClean" @click="clean">开始清理</button>
         <span v-if="cleaning" class="ms-3" role="status"><span class="spinner-border spinner-border-sm me-2"></span>清理中</span>
@@ -134,6 +143,7 @@ async function clean() {
       </section>
     </div>
   </div>
+  </template>
 </template>
 
 <style scoped>

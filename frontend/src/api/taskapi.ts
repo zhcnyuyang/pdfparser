@@ -4,6 +4,8 @@ import { useConfigStore } from '../stores/configstore.ts'
 import { createApp, h } from 'vue'
 import CreateParseTask, { type CreateParseTaskResult } from '../components/CreateParseTask.vue'
 import { getBridge } from './bridge'
+import { createTasks, type TranslationInput } from './translatetaskapi'
+import router from '../router'
 
 export type TaskFrontInput = {
     sourcefile: string
@@ -141,6 +143,8 @@ export function parseTaskMore(id: number): Promise<number> {
 function openCreateTaskDialog(
     initialFiles: string[],
     defaultOption: string,
+    preferTranslation: boolean,
+    linked: boolean,
     submit: (result: CreateParseTaskResult) => Promise<void>
 ): Promise<boolean> {
     return new Promise(resolve => {
@@ -160,6 +164,8 @@ function openCreateTaskDialog(
             render: () => h(CreateParseTask, {
                 initialFiles,
                 defaultOption,
+                preferTranslation,
+                linked,
                 submit,
                 onConfirm: () => finish(true),
                 onCancel: () => finish(false)
@@ -169,24 +175,64 @@ function openCreateTaskDialog(
     })
 }
 
-export async function createTask(inputFilePaths: string[]): Promise<void> {
-    // Filter the input file paths to only include supported formats
-    const supportedFiles:string[] = filterSupportedFiles(inputFilePaths);
-    const configStore = useConfigStore()
-    const created = await openCreateTaskDialog(supportedFiles, configStore.getConfig.option, result => {
-        const tasks: TaskFrontInput[] = result.files.flatMap(file =>
-            result.outputs.map(output => ({
-                sourcefile: file.path,
-                targetfile: joinOutputPath(output.directory, file.outputName, output.extension),
-                option: result.option
-            }))
-        )
-        return getBridge().parse_task_new(tasks)
-    })
+function prepareTasks(result: CreateParseTaskResult, relatedparsetaskid?: number) {
+    const parses: TaskFrontInput[] = []
+    const translations: TranslationInput[] = []
+    const translation = result.translation
+    for (const file of result.files) {
+        let sourcefile = file.path
+        let extension = getPathFileType(file.path).toLowerCase()
+        let parseIndex: number | undefined
+        if (extension === 'pdf') {
+            for (const output of result.outputs) {
+                const targetfile = joinOutputPath(output.directory, file.outputName, output.extension)
+                if (file.translate && output.extension === translation?.pdfFormat) {
+                    parseIndex = parses.length
+                    sourcefile = targetfile
+                    extension = output.extension
+                }
+                parses.push({ sourcefile: file.path, targetfile, option: result.option })
+            }
+            if (file.translate && parseIndex === undefined) throw new Error('请选择 PDF 翻译使用的解析格式。')
+        }
+        if (file.translate && translation) {
+            translations.push({
+                sourcefile,
+                targetfile: joinOutputPath(translation.directory, file.translatedName, extension),
+                option: translation.option,
+                targlanguage: translation.targlanguage,
+                config: translation.config,
+                relatedparsetaskid,
+                parseIndex,
+            })
+        }
+    }
+    if (translations.length) {
+        const pathKey = (path: string) => path.replaceAll('\\', '/').toLowerCase()
+        const paths = new Set(result.files.map(file => pathKey(file.path)))
+        for (const task of [...parses, ...translations]) {
+            const target = pathKey(task.targetfile)
+            if (paths.has(target)) throw new Error(`输出路径与其他文件冲突，请更改目录或文件名。\n${task.targetfile}`)
+            paths.add(target)
+        }
+    }
+    return { parses, translations }
+}
+
+export async function createTask(inputFilePaths: string[], preferTranslation = false, parseTaskId?: number): Promise<void> {
+    let hasTranslations = false
+    const created = await openCreateTaskDialog(
+        filterSupportedFiles(inputFilePaths), useConfigStore().getConfig.option, preferTranslation,
+        parseTaskId !== undefined,
+        result => {
+            const { parses, translations } = prepareTasks(result, parseTaskId)
+            hasTranslations = translations.length > 0
+            return hasTranslations ? createTasks(parses, translations) : getBridge().parse_task_new(parses)
+        }
+    )
     if (!created) return
 
-    const { default: router } = await import('../router')
-    await router.push('/parsedoing')
+    await router.push(hasTranslations ? '/translatedoing' : '/parsedoing')
 }
 
 function joinOutputPath(directory: string, baseName: string, extension: string): string {

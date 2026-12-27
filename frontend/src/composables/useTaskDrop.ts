@@ -1,10 +1,10 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { createTask } from '../api/taskapi'
-import { filterSupportedFiles } from '../api/ApiFormat'
+import { filterSupportedFiles, newTaskFormatSupport } from '../api/ApiFormat'
 
 type LocalFile = File & { path?: string; pywebviewFullPath?: string }
 
-export function useTaskDrop() {
+export function useTaskDrop(preferTranslation = false) {
   const busy = ref(false)
   const dragDepth = ref(0)
   const error = ref('')
@@ -19,7 +19,7 @@ export function useTaskDrop() {
     if (busy.value || waitingForPaths.value) return
     busy.value = true
     error.value = ''
-    try { await createTask(paths) }
+    try { await createTask(paths, preferTranslation) }
     catch (cause) { error.value = cause instanceof Error ? cause.message : String(cause) }
     finally { busy.value = false }
   }
@@ -46,7 +46,7 @@ export function useTaskDrop() {
     if (!files.length) return
     const supported = files.filter(file => filterSupportedFiles([file.name]).length > 0)
     if (!supported.length) {
-      error.value = '请拖入 PDF 文件。'
+      error.value = `请拖入 ${newTaskFormatSupport.join('、').toUpperCase()} 文件。`
       return
     }
     const paths = supported.map(file => file.pywebviewFullPath || file.path || '')

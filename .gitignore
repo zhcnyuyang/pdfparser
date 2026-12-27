@@ -5,8 +5,10 @@
 /dist/
 /PDFParser/
 /setup/
+/devdatas/
 /files/data.db
 /.build
 /files/logs/
 /tests/__pycache__
 /__pycache__
+/parsers/__pycache__/

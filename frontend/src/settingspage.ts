@@ -3,7 +3,8 @@ import { createPinia } from 'pinia'
 import 'bootstrap/dist/css/bootstrap.min.css'
 import 'bootstrap-icons/font/bootstrap-icons.css'
 import './style.css'
-import Settings from './views/Settings.vue'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { settingsRoute } from './router/settings'
 import * as configListener from './api/configListener.ts'
 import { configPreload } from './preloads/configPreload.ts'
 
@@ -21,8 +22,10 @@ function waitForPywebviewReady(timeout = 3000): Promise<void> {
   })
 }
 
-void waitForPywebviewReady().finally(() => {
-  createApp(Settings).use(createPinia()).mount('#app')
+void waitForPywebviewReady().finally(async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes: [settingsRoute] })
+  await router.push('/settings')
+  createApp(RouterView).use(createPinia()).use(router).mount('#app')
   configPreload()
 })
 

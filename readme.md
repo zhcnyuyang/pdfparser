@@ -1,6 +1,6 @@
 # PDF Parser
 
-PDF Parser 是一款基于 [MinerU 4](https://pypi.org/project/mineru/4.0.10/) 的 Windows 桌面工具，可以把普通 PDF、扫描件和影印书批量转换为 **EPUB、Markdown、DOCX 和 LaTeX**。支持 CPU 运行和 GPU 加速。使用本地模型时，可离线解析，无需上传文档。
+PDF Parser 是一款基于 [MinerU 4](https://pypi.org/project/mineru/4.0.10/) 的 Windows 桌面工具，可以把普通 PDF、扫描件和影印书批量转换为 **EPUB、Markdown、DOCX 和 LaTeX**。支持 CPU 运行和 GPU 加速。使用本地模型时，可离线解析，无需上传文档。并支持解析，翻译一体化，并且使用RAG技术来维持前后术语一致，保证翻译质量。
 
 **[下载 Windows 安装包](https://github.com/zhcnyuyang/pdfparser/releases/latest)** · [安装与首次配置](#安装与首次配置) · [使用方法](#使用方法) · [Windows 推理加速](#windows-推理加速)
 
@@ -83,6 +83,10 @@ PDF Parser基于MinerU引擎，支持生成以下四种格式的文件，包括�
 
 PDF Parser的文档解析功能完全运行在本地，可以断网离线运行。并且软件本身免费。用户可以自主决定使用standard档位解析，还是使用advanced档位解析。
 
+#### 集成翻译服务
+
+PDF Parser带有翻译功能，可以接入AI模型对文档进行翻译。支持PDF文件解析，翻译过程一体化，全流程搞定。并且，PDF Parser的翻译过程，拥有完善的AI校对，使用基于chroma的向量数据库存储术语表。实现了前后文术语一致。
+
 ### 三种方案优劣对比
 
 | 解析方案 | 优点 | 局限 | PDF Parser 的做法 |
@@ -119,9 +123,9 @@ PDF Parser的文档解析功能完全运行在本地，可以断网离线运行�
 
 ## 未来展望
 
-接下来将会在PDF Parser中加入翻译功能，支持接入AI模型，对解析出来的文档进行翻译。支持中外对照格式。实现pdf解析、翻译一站式完成。
+PDF Parser目前已经实现校对功能。
 
-此外，在接下来的版本中，将会集成原生的AI校对功能。从而使得翻译格式更准确，质量更高，并且消耗更少资源来实现这个效果。
+在接下来的版本中，将会集成原生的AI校对功能。从而使得翻译格式更准确，质量更高，并且消耗更少资源来实现这个效果。
 
 此外，在更远的以后，拟加入对Linux平台的支持。
 
@@ -250,7 +254,9 @@ uv sync --locked
 python mainframe.py
 ```
 
-也可以直接运行 `uv run --locked python mainframe.py`，由 uv 选择项目环境。第一次启动时按[首次配置模型](#首次配置模型)完成设置。源码版的任务数据库在 `files\data.db`，安装版的数据库在 `%APPDATA%\PdfParser\data.db`。
+也可以直接运行 `uv run --locked python mainframe.py`，由 uv 选择项目环境。第一次启动时按[首次配置模型](#首次配置模型)完成设置。
+
+源码版将任务数据库（`data.db`）、日志（`logs\`）和默认解析缓存放在项目根目录的 `devdatas\` 下，Git 会忽略该目录。`files\` 保留建表脚本和程序资源。EXE 版仍使用 `%APPDATA%\PdfParser\` 存放运行数据。两种模式都可以在「设置」中更改解析缓存目录。
 
 仓库已包含编译好的 `frontpage/`。如果修改了 `frontend/` 中的 Vue 源码，先按下一节安装前端依赖，再执行 `npm.cmd run build --prefix frontend` 更新界面。
 
@@ -263,9 +269,25 @@ npm.cmd ci --prefix frontend
 uv sync --locked --group build
 ```
 
-准备好依赖后，根据需要选择下面任一构建命令。两种构建都会先编译前端，再打包桌面程序。
+准备好依赖后，即可按下面的步骤打包。构建会先编译前端，再打包桌面程序。
 
 ### 6. 打包 EXE
+
+安装 Git、uv、第 5 步所需的 Node.js 和 [GitHub CLI](https://cli.github.com/)，通过 `gh auth login` 登录有仓库发布权限的账号。确认版本号、`uv.lock` 和 `ship\release.md` 已更新后，在资源管理器中双击 **`ship\ship.bat`** 即可一键打包并发布。双击会提交并推送当前改动，请先检查工作区。
+
+脚本自动进入项目根目录，用 uv 在 `build\.venv-ship` 中准备独立的打包环境，并在缺少 `frontend\node_modules` 时安装前端依赖。无需手动激活 `.venv`。双击运行结束后，按任意键关闭窗口。也可以在项目根目录的终端中运行以下命令跳过等待。
+
+```powershell
+.\ship\ship.bat --no-pause
+```
+
+脚本先提交并推送当前分支的改动，再切换到 `main` 并快进同步远端。随后把原分支的改动（包括 `ship\ship.bat`）合并到 `main`，提交并推送。合并时若脚本本身发生冲突，采用原分支的脚本。其他文件发生冲突时，脚本会停止，保留冲突供手动处理。
+
+接着在 `main` 上运行 `python build.py --windows`，提交可纳入版本控制的构建结果并再次推送。脚本切回原分支，将其快进到 `main` 的构建提交并推送，使两个分支指向同一提交。当前分支没有改动时跳过首次提交。从 `main` 启动时直接在该分支同步、打包和发布。
+
+最后，脚本根据 `pyproject.toml` 中的版本号，在构建提交上创建 `v<版本号>` 标签和同名 GitHub Release，例如 `v0.80.0`。发布说明直接读取 `ship\release.md`，附件使用本次生成在 `setup\` 下的安装包，发布后标记为 Latest。遇到推送失败、打包错误、已有同名标签或 GitHub 发布失败时，脚本会停在失败步骤所在的分支。
+
+只需要在本地打包 EXE 时，执行以下命令。
 
 ```powershell
 uv run --locked --group build python build.py

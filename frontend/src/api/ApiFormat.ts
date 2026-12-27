@@ -23,7 +23,7 @@ export interface ApiParseTaskInput {
     option: string
 }
 
-export const newTaskFormatSupport: string[] = ['pdf'];
+export const newTaskFormatSupport: string[] = ['pdf', 'md', 'docx', 'epub'];
 
 export const parseOutputFormats = [
     { extension: 'epub', label: 'EPUB' },
