@@ -26,21 +26,31 @@ if not defined SHIP_GIT_DIR (
 rem Keep the running batch file available when Git replaces the working tree.
 set "SHIP_DIR=%SHIP_GIT_DIR%\pdfparser-ship"
 set "SHIP_RUNNER=%SHIP_DIR%\ship.bat"
-mkdir "%SHIP_DIR%" 2>nul
-if errorlevel 1 (
-    >&2 echo Could not create the ship directory. Check whether another ship is running: "%SHIP_DIR%"
-    popd
-    goto :startup_failed
-)
-
-set "SHIP_RESULT=0"
+set "SHIP_LOCK=%SHIP_GIT_DIR%\pdfparser-ship.lock"
+rem Handle 9 holds the write lock only while the job runs. A crash can leave
+rem files behind, but Windows releases the handle so the next run can reuse them.
+set "SHIP_RESULT="
 (
-    copy /y "%~f0" "%SHIP_RUNNER%" >nul && call "%%SHIP_RUNNER%%" --run
-    if errorlevel 1 set "SHIP_RESULT=1"
-    if exist "%SHIP_DIR%\remote.err" del "%SHIP_DIR%\remote.err"
-    if exist "%SHIP_DIR%\release.txt" del "%SHIP_DIR%\release.txt"
-    if exist "%SHIP_RUNNER%" del "%SHIP_RUNNER%"
-    rd "%SHIP_DIR%"
+    (
+        set "SHIP_RESULT=1"
+        if not exist "%SHIP_DIR%\" mkdir "%SHIP_DIR%"
+        if exist "%SHIP_DIR%\" (
+            copy /y "%~f0" "%SHIP_RUNNER%" >nul && call "%%SHIP_RUNNER%%" --run
+            if not errorlevel 1 set "SHIP_RESULT=0"
+            if exist "%SHIP_DIR%\remote.err" del "%SHIP_DIR%\remote.err"
+            if exist "%SHIP_DIR%\release.txt" del "%SHIP_DIR%\release.txt"
+            if exist "%SHIP_RUNNER%" del "%SHIP_RUNNER%"
+            rd "%SHIP_DIR%" 2>nul
+        ) else (
+            >&2 echo Cannot create the ship directory: "%SHIP_DIR%"
+        )
+    ) 9>>"%SHIP_LOCK%"
+    if defined SHIP_RESULT (
+        del "%SHIP_LOCK%" 2>nul
+    ) else (
+        >&2 echo Another ship or merge is running, or Git cannot write the lock: "%SHIP_LOCK%"
+        set "SHIP_RESULT=1"
+    )
     popd
     setlocal EnableDelayedExpansion
     if defined SHIP_PAUSE pause
@@ -214,6 +224,14 @@ exit /b 0
 :sync_main
 set "STEP=fast-forwarding main from its remote"
 call :retry_remote fetch_main || exit /b 1
+rem A previous run may have left a local merge on main. If the source already
+rem contains the remote tip, the upcoming source merge brings in both histories.
+if not "!SOURCE_BRANCH!"=="main" (
+    git merge-base --is-ancestor HEAD FETCH_HEAD
+    if "!errorlevel!"=="1" (
+        git merge-base --is-ancestor FETCH_HEAD "refs/heads/!SOURCE_BRANCH!" && exit /b 0
+    )
+)
 git merge --ff-only --no-autostash FETCH_HEAD || exit /b 1
 exit /b 0
 
