@@ -222,18 +222,18 @@ if not errorlevel 2 exit /b 1
 exit /b 0
 
 :sync_main
-set "STEP=fast-forwarding main from its remote"
+set "STEP=syncing main from its remote"
 call :retry_remote fetch_main || exit /b 1
-rem A previous run may have left a local merge on main. If the source already
-rem contains the remote tip, the upcoming source merge brings in both histories.
-if not "!SOURCE_BRANCH!"=="main" (
-    git merge-base --is-ancestor HEAD FETCH_HEAD
-    if "!errorlevel!"=="1" (
-        git merge-base --is-ancestor FETCH_HEAD "refs/heads/!SOURCE_BRANCH!" && exit /b 0
-    )
+rem A run started on main may still have uncommitted work at this point.
+if "!SOURCE_BRANCH!"=="main" (
+    git merge --ff-only --no-autostash FETCH_HEAD || exit /b 1
+    exit /b 0
 )
-git merge --ff-only --no-autostash FETCH_HEAD || exit /b 1
-exit /b 0
+rem Preserve both histories if a remote PR landed after a local main commit.
+set "MERGE_REF=FETCH_HEAD"
+set "MERGE_NAME=!MAIN_REMOTE!/main"
+set "MERGE_MODE=--ff"
+goto :merge_into_main
 
 :sync_source
 if "!SOURCE_BRANCH!"=="main" exit /b 0
@@ -245,8 +245,13 @@ call :push_source || exit /b 1
 exit /b 0
 
 :merge_source
-set "STEP=merging !SOURCE_BRANCH! into main"
-git merge --no-ff --no-commit --no-autostash -- "refs/heads/!SOURCE_BRANCH!"
+set "MERGE_REF=refs/heads/!SOURCE_BRANCH!"
+set "MERGE_NAME=!SOURCE_BRANCH!"
+set "MERGE_MODE=--no-ff"
+
+:merge_into_main
+set "STEP=merging !MERGE_NAME! into main"
+git merge !MERGE_MODE! --no-commit --no-autostash -- "!MERGE_REF!"
 if errorlevel 1 (
     if not exist "!SHIP_GIT_DIR!\MERGE_HEAD" exit /b 1
     rem Take the incoming version only for scripts that actually conflicted.
@@ -254,14 +259,14 @@ if errorlevel 1 (
         git diff --quiet --diff-filter=U -- %%F
         if errorlevel 2 exit /b 1
         if errorlevel 1 (
-            git restore --source="refs/heads/!SOURCE_BRANCH!" --staged --worktree -- %%F || exit /b 1
+            git restore --source="!MERGE_REF!" --staged --worktree -- %%F || exit /b 1
         )
     )
     git diff --quiet --diff-filter=U -- || exit /b 1
 )
 if not exist "!SHIP_GIT_DIR!\MERGE_HEAD" exit /b 0
 set "STEP=committing the merge on main"
-git commit -m "Merge !SOURCE_BRANCH! into main" || exit /b 1
+git commit -m "Merge !MERGE_NAME! into main" || exit /b 1
 exit /b 0
 
 :push_source
